@@ -1,0 +1,1 @@
+# FlexNote app ProGuard rules

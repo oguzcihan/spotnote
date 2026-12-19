@@ -1,0 +1,103 @@
+package com.flexnote.ui.reader
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.View
+import com.flexnote.core.domain.model.PdfRect
+
+/**
+ * Layer 1 of the 120Hz page stack: renders the cached PDF bitmap (in canonical PDF points)
+ * transformed through the frame-locked [pdfToViewMatrix]. Also renders the temporary pulsing
+ * highlight frame when navigating back from a Study Notebook excerpt backlink.
+ */
+class PdfBitmapLayerView(context: Context) : View(context) {
+
+    private var pageBitmap: Bitmap? = null
+    private var pageWidthPt: Float = 595f
+    private var pageHeightPt: Float = 842f
+
+    private val pdfToViewMatrix = Matrix()
+    private val bitmapDrawMatrix = Matrix()
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+
+    private val paperShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    private val paperBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(203, 213, 225)
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+    }
+
+    private var highlightRectPt: PdfRect? = null
+    private var highlightAlpha: Float = 0f
+    private val highlightFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(26, 86, 160)
+        style = Paint.Style.FILL
+    }
+    private val highlightStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(26, 86, 160)
+        style = Paint.Style.STROKE
+        strokeWidth = 4f
+    }
+
+    private val tempRect = RectF()
+
+    fun setPageBitmap(bitmap: Bitmap?, widthPt: Float, heightPt: Float) {
+        pageBitmap = bitmap
+        pageWidthPt = widthPt.coerceAtLeast(1f)
+        pageHeightPt = heightPt.coerceAtLeast(1f)
+        invalidate()
+    }
+
+    fun applyPdfToViewMatrix(values: FloatArray) {
+        pdfToViewMatrix.setValues(values)
+        invalidate()
+    }
+
+    fun copyPdfToViewMatrix(out: Matrix) {
+        out.set(pdfToViewMatrix)
+    }
+
+    fun setBacklinkHighlight(rectPt: PdfRect?, alpha: Float) {
+        highlightRectPt = rectPt
+        highlightAlpha = alpha.coerceIn(0f, 1f)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        tempRect.set(0f, 0f, pageWidthPt, pageHeightPt)
+        pdfToViewMatrix.mapRect(tempRect)
+        canvas.drawRect(tempRect, paperShadowPaint)
+
+        val bmp = pageBitmap
+        if (bmp != null && !bmp.isRecycled) {
+            bitmapDrawMatrix.setScale(
+                pageWidthPt / bmp.width.toFloat(),
+                pageHeightPt / bmp.height.toFloat(),
+            )
+            bitmapDrawMatrix.postConcat(pdfToViewMatrix)
+            canvas.drawBitmap(bmp, bitmapDrawMatrix, bitmapPaint)
+        }
+        canvas.drawRect(tempRect, paperBorderPaint)
+
+        val hl = highlightRectPt
+        if (hl != null && highlightAlpha > 0.01f) {
+            val n = hl.normalized()
+            tempRect.set(n.leftPt, n.topPt, n.rightPt, n.bottomPt)
+            pdfToViewMatrix.mapRect(tempRect)
+            highlightFillPaint.alpha = (highlightAlpha * 68f).toInt()
+            highlightStrokePaint.alpha = (highlightAlpha * 235f).toInt()
+            canvas.drawRoundRect(tempRect, 8f, 8f, highlightFillPaint)
+            canvas.drawRoundRect(tempRect, 8f, 8f, highlightStrokePaint)
+        }
+    }
+}

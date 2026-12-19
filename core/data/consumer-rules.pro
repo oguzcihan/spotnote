@@ -1,0 +1,1 @@
+# FlexNote consumer ProGuard rules
