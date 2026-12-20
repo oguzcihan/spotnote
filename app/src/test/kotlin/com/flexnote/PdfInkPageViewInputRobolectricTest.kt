@@ -59,6 +59,42 @@ class PdfInkPageViewInputRobolectricTest {
     }
 
     @Test
+    fun oneFingerLeavesThePageBehindANoteAlone() {
+        view.applyViewportTransformOnFrame(view.getViewportTransform().zoomAroundViewFocalPoint(300f, 300f, 2f))
+        var undone = 0
+        view.onUndoRequested = { undone++ }
+        fun swipe(at: Long) {
+            send(at, MotionEvent.ACTION_DOWN, finger(0, 300f, 300f))
+            send(at + 20, MotionEvent.ACTION_MOVE, finger(0, 330f, 340f))
+            send(at + 40, MotionEvent.ACTION_UP, finger(0, 330f, 340f))
+        }
+        view.setBehindNote(true)
+        val before = view.getViewportTransform()
+        swipe(0)
+        assertEquals(before, view.getViewportTransform())
+        // Two parts of a hand touching down together are no undo.
+        send(1000, MotionEvent.ACTION_DOWN, finger(0, 200f, 300f))
+        send(1010, pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1), finger(0, 200f, 300f), finger(1, 400f, 300f))
+        send(1050, pointerAction(MotionEvent.ACTION_POINTER_UP, 1), finger(0, 200f, 300f), finger(1, 400f, 300f))
+        send(1060, MotionEvent.ACTION_UP, finger(0, 200f, 300f))
+        assertEquals(0, undone)
+        assertEquals(before, view.getViewportTransform())
+
+        // Two fingers still move it.
+        send(2000, MotionEvent.ACTION_DOWN, finger(0, 200f, 300f))
+        send(2010, pointerAction(MotionEvent.ACTION_POINTER_DOWN, 1), finger(0, 200f, 300f), finger(1, 400f, 300f))
+        send(2030, MotionEvent.ACTION_MOVE, finger(0, 230f, 340f), finger(1, 430f, 340f))
+        send(2050, pointerAction(MotionEvent.ACTION_POINTER_UP, 1), finger(0, 230f, 340f), finger(1, 430f, 340f))
+        send(2060, MotionEvent.ACTION_UP, finger(0, 230f, 340f))
+        assertEquals(before.panOffsetXPx + 30f, view.getViewportTransform().panOffsetXPx, 1f)
+
+        view.setBehindNote(false)
+        val free = view.getViewportTransform()
+        swipe(4000)
+        assertTrue(free.panOffsetXPx != view.getViewportTransform().panOffsetXPx)
+    }
+
+    @Test
     fun stylusEngagementIsReleasedByItselfAfterPenLeaves() {
         val engagement = ArrayList<Boolean>()
         view.onStylusEngagementChanged = { engagement.add(it) }

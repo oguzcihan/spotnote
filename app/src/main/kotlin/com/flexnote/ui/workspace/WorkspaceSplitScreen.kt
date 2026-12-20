@@ -480,8 +480,9 @@ private fun DocumentPane(
     }
     Column(
         modifier.onPaneTouched { isPen ->
-            // A hand resting on the other pane while writing must not take the focus.
-            if (isPen || !viewModel.uiState.value.isStylusEngaged) viewModel.focusPane(id)
+            // A hand resting on the other pane or behind a note while writing must not take the focus.
+            val state = viewModel.uiState.value
+            if (isPen || (!state.isStylusEngaged && state.openSticky == null)) viewModel.focusPane(id)
         },
     ) {
         if (uiState.isNoteDocumentVisible) {
@@ -500,6 +501,7 @@ private fun DocumentPane(
                 tools = uiState.pagerTools(uiState.themeMode.isDark()),
                 callbacks = callbacks,
                 isPagingLocked = uiState.isStylusEngaged,
+                isBehindNote = uiState.openSticky != null,
                 preloadedPages = if (id == PaneId.MAIN) 1 else 0,
                 allowSpread = id == PaneId.MAIN && !uiState.isNotesDocked,
                 stickies = stickyCallbacks?.let { StickyPageModel(uiState.stickyNotes, uiState.openSticky?.note, pane.pendingClip) },

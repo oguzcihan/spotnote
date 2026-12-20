@@ -105,6 +105,7 @@ class PagerCallbacks(
  *
  * Shows the document of one [session]; [callbacks] reach the workspace around it.
  * [isPagingLocked] is set while the pen writes in either pane, so a resting hand turns no pages.
+ * [isBehindNote] is set while a sticky note is open: one finger then neither turns nor moves a page.
  * [preloadedPages] live on each side of the current page. Each one costs a screen-sized ink layer.
  * [selectionActions] is shown next to the current text or lasso selection.
  */
@@ -116,6 +117,7 @@ fun SinglePagePdfPager(
     callbacks: PagerCallbacks,
     isPagingLocked: Boolean,
     modifier: Modifier = Modifier,
+    isBehindNote: Boolean = false,
     preloadedPages: Int = 1,
     /** Only the full-width MAIN pane may show two pages at once (never in split view). */
     allowSpread: Boolean = false,
@@ -144,7 +146,7 @@ fun SinglePagePdfPager(
         key(document.documentId, spread != null, tools.view.coverAlone) {
             DocumentPager(
                 document.documentId, document.pageCount, spread, pane, session, tools, callbacks,
-                isPagingLocked, preloadedPages, Modifier.fillMaxSize(), constraints.maxWidth, stickies, stickyCallbacks, selectionActions,
+                isPagingLocked, isBehindNote, preloadedPages, Modifier.fillMaxSize(), constraints.maxWidth, stickies, stickyCallbacks, selectionActions,
             )
         }
     }
@@ -160,6 +162,7 @@ private fun DocumentPager(
     tools: PagerTools,
     callbacks: PagerCallbacks,
     isPagingLocked: Boolean,
+    isBehindNote: Boolean,
     preloadedPages: Int,
     modifier: Modifier,
     /** The pane width known from constraints, so pages render at once instead of after the first layout. */
@@ -212,7 +215,7 @@ private fun DocumentPager(
         modifier
             .background(MaterialTheme.colorScheme.secondaryContainer)
     ) {
-        val userScrollEnabled = !isPagingLocked && !pane.isCurrentPageZoomed
+        val userScrollEnabled = !isPagingLocked && !isBehindNote && !pane.isCurrentPageZoomed
         val pageContent: @Composable (Int) -> Unit = { pageIndex ->
             if (spread == null) {
                 DocumentPage(
@@ -224,6 +227,7 @@ private fun DocumentPager(
                     session = session,
                     tools = tools,
                     callbacks = callbacks,
+                    isBehindNote = isBehindNote,
                     stickies = stickies,
                     stickyCallbacks = stickyCallbacks,
                     isPagerSettled = isPagerSettled,
@@ -249,6 +253,7 @@ private fun DocumentPager(
                                 session = session,
                                 tools = tools,
                                 callbacks = callbacks,
+                                isBehindNote = isBehindNote,
                                 stickies = stickies,
                                 stickyCallbacks = stickyCallbacks,
                                 isPagerSettled = isPagerSettled,
@@ -343,6 +348,7 @@ private fun DocumentPage(
     session: DocumentSession,
     tools: PagerTools,
     callbacks: PagerCallbacks,
+    isBehindNote: Boolean,
     stickies: StickyPageModel?,
     stickyCallbacks: StickyPageCallbacks?,
     isPagerSettled: () -> Boolean,
@@ -428,6 +434,7 @@ private fun DocumentPage(
                 view.setPageBitmap(bitmap, metrics.widthPt, metrics.heightPt)
                 view.setDetailTile(detailTile?.first, detailTile?.second)
                 view.setTone(tools.tone)
+                view.setBehindNote(isBehindNote)
                 view.setViewBehaviour(tools.view.pressureWidth, tools.view.holdToSnap, tools.view.tapeAnswerPopup)
                 view.setStrokeStyle(tools.strokeStyle)
                 view.setPremiumPenSettings(tools.premiumPen)

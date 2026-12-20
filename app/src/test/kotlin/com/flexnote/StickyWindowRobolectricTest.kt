@@ -1,6 +1,7 @@
 package com.flexnote
 
 import android.content.Context
+import android.view.MotionEvent
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,8 +69,19 @@ class StickyWindowRobolectricTest {
         fun storedNotes() = runBlocking { app.stickyNoteRepository.observe(documentId).first() }
         fun storedStrokes(id: String) = runBlocking { app.strokeRepository.getAllDocumentStrokes(id).map { it.strokeId } }
 
+        // A finger turns the page, but not behind an open note: there it is the hand that writes.
+        fun swipe(fromX: Float, toX: Float) = screen.drag(fromX, 400f, toX, 400f, MotionEvent.TOOL_TYPE_FINGER, isHeld = false)
+        swipe(560f, 20f)
+        assertEquals(1, state.main.currentPageIndex)
+        swipe(20f, 560f)
+        assertEquals(0, state.main.currentPageIndex)
+
         // The paper is its own page, above the page of the document.
         val first = openNote()
+        swipe(560f, 20f)
+        assertEquals("Behind the note", 0, state.main.currentPageIndex)
+        assertEquals(first, state.openSticky?.note?.stickyId)
+        assertTrue("Undo stays with the note", state.isStickyFocused)
         assertEquals(first, screen.pages().last().privateField("documentId"))
         assertNotNull(screen.page(documentId))
 

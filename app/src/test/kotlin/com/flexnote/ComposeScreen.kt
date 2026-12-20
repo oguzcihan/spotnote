@@ -89,7 +89,8 @@ internal class ComposeScreen {
         for (step in 1..6) {
             if (step == 6) onTheWay()
             send(down, MotionEvent.ACTION_MOVE, x + (toX - x) * step / 6f, y + (toY - y) * step / 6f, tool)
-            repeat(5) { tick() }
+            // A swipe has to be quick, or the pager takes the finger for one that has stopped.
+            repeat(if (isHeld) 5 else 1) { tick() }
         }
         send(down, MotionEvent.ACTION_UP, toX, toY, tool)
         settle()

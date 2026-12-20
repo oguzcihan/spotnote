@@ -159,7 +159,12 @@ class StickyPageOverlayRobolectricTest {
         val byPen = PdfPoint(200f, 520f)
         val byFinger = PdfPoint(380f, 600f)
         dragTo(byPen, MotionEvent.TOOL_TYPE_FINGER, isHeld = false)
-        assertMarkerAt("A swipe across it", corner)
+        assertNull("A swipe across it", stored("A").markerAt)
+        assertEquals("A swipe across it turns the page", 1, state.main.currentPageIndex)
+        viewModel.main.jumpToPage(0)
+        screen.until("the first page is back") { state.main.currentPageIndex == 0 }
+        screen.settle()
+        assertMarkerAt("After the swipe", corner)
         dragTo(byPen, MotionEvent.TOOL_TYPE_STYLUS)
         assertMarkerAt("Pen", byPen)
         assertEquals(byPen.xPt, stored("A").markerAt!!.xPt, 2f)

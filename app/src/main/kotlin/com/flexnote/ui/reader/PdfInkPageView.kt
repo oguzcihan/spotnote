@@ -148,6 +148,7 @@ class PdfInkPageView(
 
     /** Set when this view is the paper of a sticky note instead of a PDF page. */
     private var paper: PaperStyle? = null
+    private var isBehindNote = false
     private var isPressureWidthEnabled = true
     private var isHoldToSnapEnabled = true
     private var isTapeAnswerPopupEnabled = true
@@ -388,6 +389,16 @@ class PdfInkPageView(
 
     fun setScribbleToEraseEnabled(enabled: Boolean) {
         isScribbleToEraseEnabled = enabled
+    }
+
+    /**
+     * A note is open above the page, so a finger on the page is most likely the hand that writes there.
+     * Between words the pen is too far away to tell, so only two fingers still move the page.
+     */
+    fun setBehindNote(behind: Boolean) {
+        if (isBehindNote == behind) return
+        isBehindNote = behind
+        cancelFingerInteractions()
     }
 
     fun setHoverPreviewEnabled(enabled: Boolean) {
@@ -1335,6 +1346,18 @@ class PdfInkPageView(
     }
 
     private fun handleFingerTouch(event: MotionEvent, packet: PointerPacket, canceledLift: Boolean): Boolean {
+        if (isBehindNote) {
+            parent?.requestDisallowInterceptTouchEvent(true)
+            scaleGestureDetector.onTouchEvent(event)
+            if (event.pointerCount >= 2) {
+                zoomAnimator?.cancel()
+                panWithFingerCentroid(event)
+            } else {
+                isFingerCentroidValid = false
+            }
+            return true
+        }
+
         // Disallow pager swipe during multi-touch (pinch-zoom / multi-finger tap) or zoomed pan.
         if (event.pointerCount >= 2 || viewportTransform.canPan) {
             parent?.requestDisallowInterceptTouchEvent(true)
