@@ -18,8 +18,23 @@ android {
         versionName = "0.1.0-mvp"
     }
 
+    // Release signing comes from Gradle properties outside the repository (e.g. ~/.gradle/gradle.properties).
+    // Without them a release build is still produced, only unsigned.
+    val releaseStoreFile = providers.gradleProperty("SPOTNOTE_RELEASE_STORE_FILE").orNull
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = providers.gradleProperty("SPOTNOTE_RELEASE_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("SPOTNOTE_RELEASE_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("SPOTNOTE_RELEASE_KEY_PASSWORD").get()
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseStoreFile != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
