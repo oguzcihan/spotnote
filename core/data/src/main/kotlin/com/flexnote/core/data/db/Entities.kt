@@ -51,6 +51,27 @@ data class TextBoxEntity(
     val createdAtEpochMs: Long,
 )
 
+/** A handwritten note on a part of a page. Its ink is in `page_strokes` under `stickyId` as the document. */
+@Entity(
+    tableName = "sticky_notes",
+    indices = [
+        Index(value = ["documentId", "pageIndex"]),
+    ],
+)
+data class StickyNoteEntity(
+    @PrimaryKey val stickyId: String,
+    val documentId: String,
+    val pageIndex: Int,
+    val partLeftPt: Float,
+    val partTopPt: Float,
+    val partRightPt: Float,
+    val partBottomPt: Float,
+    val title: String,
+    val color: String,
+    val paperHeightPt: Float,
+    val createdAtEpochMs: Long,
+)
+
 /**
  * Persisted vector stroke indexed by `(documentId, pageIndex, zIndex)`.
  * Bounding-box columns enable O(n) broad-phase AABB pre-filtering (`RectF.intersects`)

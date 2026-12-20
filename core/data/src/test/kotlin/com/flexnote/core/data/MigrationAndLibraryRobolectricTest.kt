@@ -13,9 +13,12 @@ import com.flexnote.core.data.saf.SafDocumentManager
 import android.net.Uri
 import java.io.File
 import com.flexnote.core.data.repository.PageExtrasRepository
+import com.flexnote.core.data.repository.StickyNoteRepository
 import com.flexnote.core.data.repository.StrokeRepository
 import com.flexnote.core.domain.model.DocumentRecord
 import com.flexnote.core.domain.model.DrawingTool
+import com.flexnote.core.domain.model.PdfRect
+import com.flexnote.core.domain.model.StickyNote
 import com.flexnote.core.domain.model.StrokeSample
 import com.flexnote.core.domain.model.StrokeStyle
 import com.flexnote.core.domain.model.TextBoxRecord
@@ -39,7 +42,7 @@ class MigrationAndLibraryRobolectricTest {
     fun version1DatabaseKeepsItsRowsAndMatchesTheCurrentSchema() = runTest {
         createVersion1Database()
         val db = Room.databaseBuilder(context, FlexNoteDatabase::class.java, DB_NAME)
-            .addMigrations(FlexNoteDatabase.MIGRATION_1_2, FlexNoteDatabase.MIGRATION_2_3, FlexNoteDatabase.MIGRATION_3_4)
+            .addMigrations(FlexNoteDatabase.MIGRATION_1_2, FlexNoteDatabase.MIGRATION_2_3, FlexNoteDatabase.MIGRATION_3_4, FlexNoteDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
 
@@ -79,7 +82,7 @@ class MigrationAndLibraryRobolectricTest {
         }
 
         val db = Room.databaseBuilder(context, FlexNoteDatabase::class.java, DB_NAME)
-            .addMigrations(FlexNoteDatabase.MIGRATION_2_3, FlexNoteDatabase.MIGRATION_3_4)
+            .addMigrations(FlexNoteDatabase.MIGRATION_2_3, FlexNoteDatabase.MIGRATION_3_4, FlexNoteDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
         val doc = DocumentRepository(db.documentDao()).getDocument("doc-1")!!
@@ -109,13 +112,53 @@ class MigrationAndLibraryRobolectricTest {
         ).use { helper -> assertEquals(3, helper.writableDatabase.version) }
 
         val db = Room.databaseBuilder(context, FlexNoteDatabase::class.java, DB_NAME)
-            .addMigrations(FlexNoteDatabase.MIGRATION_3_4)
+            .addMigrations(FlexNoteDatabase.MIGRATION_3_4, FlexNoteDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
         val doc = DocumentRepository(db.documentDao()).getDocument("doc-1")!!
         assertEquals("lecture.pdf", doc.displayName)
         assertEquals(false, doc.isFavorite)
         assertEquals(0L, doc.fileSizeBytes)
+        db.close()
+    }
+
+    @Test
+    fun version4DatabaseGainsStickyNotesAndKeepsItsInk() = runTest {
+        createVersion1Database()
+        val ink = stroke("s", "doc-1")
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(context.getDatabasePath(DB_NAME).name).callback(
+                object : SupportSQLiteOpenHelper.Callback(4) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        FlexNoteDatabase.MIGRATION_1_2.migrate(db)
+                        FlexNoteDatabase.MIGRATION_2_3.migrate(db)
+                        FlexNoteDatabase.MIGRATION_3_4.migrate(db)
+                    }
+                },
+            ).build(),
+        ).use { helper ->
+            val db = helper.writableDatabase
+            assertEquals(4, db.version)
+            db.execSQL("UPDATE documents SET isFavorite = 1")
+            db.execSQL(
+                "INSERT INTO page_strokes VALUES ('s', 'doc-1', 0, 1, 0, 0, 6, 6, ?, 1)",
+                arrayOf(StrokeBinaryCodec.encode(ink)),
+            )
+        }
+
+        val db = Room.databaseBuilder(context, FlexNoteDatabase::class.java, DB_NAME)
+            .addMigrations(FlexNoteDatabase.MIGRATION_4_5)
+            .allowMainThreadQueries()
+            .build()
+        assertEquals(true, DocumentRepository(db.documentDao()).getDocument("doc-1")!!.isFavorite)
+        assertEquals(listOf(ink), StrokeRepository(db.strokeDao()).getAllDocumentStrokes("doc-1"))
+        val note = StickyNote("n", "doc-1", 0, PdfRect(1f, 2f, 3f, 4f), "Part", createdAtEpochMs = 1L)
+        StickyNoteRepository(db.stickyNoteDao()).apply {
+            assertTrue(observe("doc-1").first().isEmpty())
+            upsert(note)
+            assertEquals(listOf(note), observe("doc-1").first())
+        }
         db.close()
     }
 

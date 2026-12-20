@@ -9,12 +9,15 @@ import com.flexnote.core.data.backup.RestoreApplier
 import com.flexnote.core.data.db.FlexNoteDatabase
 import com.flexnote.core.data.repository.DocumentRepository
 import com.flexnote.core.data.repository.PageExtrasRepository
+import com.flexnote.core.data.repository.StickyNoteRepository
 import com.flexnote.core.data.repository.StrokeRepository
 import com.flexnote.core.domain.backup.BackupFormat
 import com.flexnote.core.domain.backup.BackupRejectedException
 import com.flexnote.core.domain.backup.SafetyBackups
 import com.flexnote.core.domain.model.DocumentRecord
 import com.flexnote.core.domain.model.DrawingTool
+import com.flexnote.core.domain.model.PdfRect
+import com.flexnote.core.domain.model.StickyNote
 import com.flexnote.core.domain.model.StrokeSample
 import com.flexnote.core.domain.model.StrokeStyle
 import com.flexnote.core.domain.model.TextBoxRecord
@@ -70,7 +73,7 @@ class LibraryBackupRobolectricTest {
         val archive = File(context.cacheDir, "round-trip.zip")
         val manifest = archive.outputStream().use { backup.write(it, now = 1_000L) }
         assertEquals(2, manifest.documentCount)
-        assertEquals(2, manifest.strokeCount)
+        assertEquals(3, manifest.strokeCount)
         assertEquals(listOf("doc-saf"), manifest.sources.map { it.documentId })
         assertEquals(manifest, backup.inspect(archive))
 
@@ -96,6 +99,8 @@ class LibraryBackupRobolectricTest {
         assertNull(documents.getDocument("late"))
 
         assertEquals(listOf("s-saf"), StrokeRepository(openDb().strokeDao()).getAllDocumentStrokes("doc-saf").map { it.strokeId })
+        assertEquals(listOf("Part 2"), StickyNoteRepository(openDb().stickyNoteDao()).observe("doc-saf").first().map { it.title })
+        assertEquals(listOf("s-sticky"), StrokeRepository(openDb().strokeDao()).getAllDocumentStrokes("sticky").map { it.strokeId })
         val extras = PageExtrasRepository(openDb().pageExtrasDao())
         assertEquals(3, extras.observeBookmarks("doc-saf").first().single().pageIndex)
         assertEquals("çğış", extras.getTextBoxes("doc-nb").single().text)
@@ -254,7 +259,7 @@ class LibraryBackupRobolectricTest {
     // --- helpers ---
 
     private fun openDb(): FlexNoteDatabase = db ?: Room.databaseBuilder(context, FlexNoteDatabase::class.java, FlexNoteDatabase.DATABASE_NAME)
-        .addMigrations(FlexNoteDatabase.MIGRATION_1_2, FlexNoteDatabase.MIGRATION_2_3, FlexNoteDatabase.MIGRATION_3_4)
+        .addMigrations(FlexNoteDatabase.MIGRATION_1_2, FlexNoteDatabase.MIGRATION_2_3, FlexNoteDatabase.MIGRATION_3_4, FlexNoteDatabase.MIGRATION_4_5)
         .allowMainThreadQueries()
         .build()
         .also { db = it }
@@ -281,6 +286,9 @@ class LibraryBackupRobolectricTest {
         val strokes = StrokeRepository(openDb().strokeDao())
         strokes.saveStroke(stroke("s-saf", "doc-saf"))
         strokes.saveStroke(stroke("s-nb", "doc-nb"))
+        strokes.saveStroke(stroke("s-sticky", "sticky"))
+        StickyNoteRepository(openDb().stickyNoteDao())
+            .upsert(StickyNote("sticky", "doc-saf", 2, PdfRect(1f, 2f, 3f, 4f), "Part 2", createdAtEpochMs = 1L))
         PageExtrasRepository(openDb().pageExtrasDao()).apply {
             setBookmarked("doc-saf", 3, true)
             replaceTextBoxes(emptyList(), listOf(TextBoxRecord("t", "doc-nb", 0, 1f, 2f, 100f, "çğış", 12f, 0, 1L)))

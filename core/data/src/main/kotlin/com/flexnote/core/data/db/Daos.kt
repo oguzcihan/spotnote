@@ -77,12 +77,21 @@ interface DocumentDao {
     @Query("DELETE FROM bookmarks WHERE documentId = :documentId")
     suspend fun deleteDocumentBookmarks(documentId: String)
 
+    @Query("DELETE FROM page_strokes WHERE documentId IN (SELECT stickyId FROM sticky_notes WHERE documentId = :documentId)")
+    suspend fun deleteDocumentStickyInk(documentId: String)
+
+    @Query("DELETE FROM sticky_notes WHERE documentId = :documentId")
+    suspend fun deleteDocumentStickyNotes(documentId: String)
+
     /**
-     * Removes a document with its ink, text boxes and bookmarks. Study notes are kept. Documents
+     * Removes a document with its ink, text boxes, bookmarks and sticky notes. Study notes are kept. Documents
      * that used it as their note document only lose the link.
      */
     @Transaction
     suspend fun deleteDocumentCascade(documentId: String) {
+        // The notes lead to their ink, so the ink goes first.
+        deleteDocumentStickyInk(documentId)
+        deleteDocumentStickyNotes(documentId)
         deleteDocumentStrokes(documentId)
         deleteDocumentTextBoxes(documentId)
         deleteDocumentBookmarks(documentId)
@@ -116,6 +125,42 @@ interface PageExtrasDao {
         deleteTextBoxes(removedIds)
         upsertTextBoxes(added)
     }
+}
+
+@Dao
+interface StickyNoteDao {
+    @Query("SELECT * FROM sticky_notes WHERE documentId = :documentId ORDER BY pageIndex ASC, partTopPt ASC, createdAtEpochMs ASC")
+    fun observeNotes(documentId: String): Flow<List<StickyNoteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertNote(entity: StickyNoteEntity)
+
+    @Query("UPDATE sticky_notes SET title = :title WHERE stickyId = :stickyId")
+    suspend fun setTitle(stickyId: String, title: String)
+
+    @Query("UPDATE sticky_notes SET color = :color WHERE stickyId = :stickyId")
+    suspend fun setColor(stickyId: String, color: String)
+
+    @Query("UPDATE sticky_notes SET paperHeightPt = :heightPt WHERE stickyId = :stickyId")
+    suspend fun setPaperHeight(stickyId: String, heightPt: Float)
+
+    @Query("DELETE FROM page_strokes WHERE documentId = :stickyId")
+    suspend fun deleteInk(stickyId: String)
+
+    @Query("DELETE FROM sticky_notes WHERE stickyId = :stickyId")
+    suspend fun deleteNoteRow(stickyId: String)
+
+    @Transaction
+    suspend fun deleteNote(stickyId: String) {
+        deleteInk(stickyId)
+        deleteNoteRow(stickyId)
+    }
+
+    @Query(
+        "DELETE FROM sticky_notes WHERE stickyId = :stickyId " +
+            "AND NOT EXISTS (SELECT 1 FROM page_strokes WHERE documentId = :stickyId)",
+    )
+    suspend fun deleteNoteIfBlank(stickyId: String)
 }
 
 @Dao

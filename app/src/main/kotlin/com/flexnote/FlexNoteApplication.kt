@@ -11,6 +11,7 @@ import com.flexnote.core.data.preferences.ToolPreferencesRepository
 import com.flexnote.core.data.repository.DocumentRepository
 import com.flexnote.core.data.repository.NotebookRepository
 import com.flexnote.core.data.repository.PageExtrasRepository
+import com.flexnote.core.data.repository.StickyNoteRepository
 import com.flexnote.core.data.repository.StrokeRepository
 import com.flexnote.core.data.saf.SafDocumentManager
 import com.flexnote.core.pdf.NotebookPdfGenerator
@@ -38,6 +39,7 @@ class FlexNoteApplication : Application() {
     val stylusPreferencesRepository: StylusPreferencesRepository get() = dataGraph.stylusPreferencesRepository
     val safDocumentManager: SafDocumentManager get() = dataGraph.safDocumentManager
     val pageExtrasRepository: PageExtrasRepository get() = dataGraph.pageExtrasRepository
+    val stickyNoteRepository: StickyNoteRepository get() = dataGraph.stickyNoteRepository
     val toolPreferencesRepository: ToolPreferencesRepository get() = dataGraph.toolPreferencesRepository
     val libraryBackup: LibraryBackup get() = dataGraph.libraryBackup
     val appearancePreferences: AppearancePreferences by lazy { AppearancePreferences(this) }

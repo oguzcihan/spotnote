@@ -8,6 +8,7 @@ import com.flexnote.core.data.preferences.ToolPreferencesRepository
 import com.flexnote.core.data.repository.DocumentRepository
 import com.flexnote.core.data.repository.NotebookRepository
 import com.flexnote.core.data.repository.PageExtrasRepository
+import com.flexnote.core.data.repository.StickyNoteRepository
 import com.flexnote.core.data.repository.StrokeRepository
 import com.flexnote.core.data.saf.SafDocumentManager
 
@@ -19,6 +20,7 @@ class FlexNoteDataGraph private constructor(
     val strokeRepository: StrokeRepository,
     val notebookRepository: NotebookRepository,
     val pageExtrasRepository: PageExtrasRepository,
+    val stickyNoteRepository: StickyNoteRepository,
     val toolPreferencesRepository: ToolPreferencesRepository,
     val stylusPreferencesRepository: StylusPreferencesRepository,
     val safDocumentManager: SafDocumentManager,
@@ -33,6 +35,7 @@ class FlexNoteDataGraph private constructor(
                 strokeRepository = StrokeRepository(db.strokeDao()),
                 notebookRepository = NotebookRepository(db.notebookDao()),
                 pageExtrasRepository = PageExtrasRepository(db.pageExtrasDao()),
+                stickyNoteRepository = StickyNoteRepository(db.stickyNoteDao()),
                 toolPreferencesRepository = ToolPreferencesRepository(appContext),
                 stylusPreferencesRepository = StylusPreferencesRepository(appContext),
                 safDocumentManager = SafDocumentManager(appContext),

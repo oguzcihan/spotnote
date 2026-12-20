@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** Room schema version; the backup manifest records it to refuse archives from newer builds. */
-const val FLEXNOTE_SCHEMA_VERSION = 4
+const val FLEXNOTE_SCHEMA_VERSION = 5
 
 @Database(
     entities = [
@@ -18,6 +18,7 @@ const val FLEXNOTE_SCHEMA_VERSION = 4
         NoteBlockEntity::class,
         BookmarkEntity::class,
         TextBoxEntity::class,
+        StickyNoteEntity::class,
     ],
     version = FLEXNOTE_SCHEMA_VERSION,
     exportSchema = false,
@@ -27,6 +28,7 @@ abstract class FlexNoteDatabase : RoomDatabase() {
     abstract fun strokeDao(): StrokeDao
     abstract fun notebookDao(): NotebookDao
     abstract fun pageExtrasDao(): PageExtrasDao
+    abstract fun stickyNoteDao(): StickyNoteDao
 
     companion object {
         const val DATABASE_NAME = "flexnote.db"
@@ -67,6 +69,21 @@ abstract class FlexNoteDatabase : RoomDatabase() {
             }
         }
 
+        /** Handwritten notes on parts of a page. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS sticky_notes (stickyId TEXT NOT NULL, documentId TEXT NOT NULL, " +
+                        "pageIndex INTEGER NOT NULL, partLeftPt REAL NOT NULL, partTopPt REAL NOT NULL, " +
+                        "partRightPt REAL NOT NULL, partBottomPt REAL NOT NULL, title TEXT NOT NULL, color TEXT NOT NULL, " +
+                        "paperHeightPt REAL NOT NULL, createdAtEpochMs INTEGER NOT NULL, PRIMARY KEY(stickyId))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_sticky_notes_documentId_pageIndex ON sticky_notes (documentId, pageIndex)",
+                )
+            }
+        }
+
         @Volatile
         private var instance: FlexNoteDatabase? = null
 
@@ -76,7 +93,7 @@ abstract class FlexNoteDatabase : RoomDatabase() {
                     context.applicationContext,
                     FlexNoteDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
             }
         }
     }
