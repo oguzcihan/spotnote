@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "FlexNote" below the mark. Same letters as docs/brand/flexnote-logo.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="80dp"
+    android:viewportWidth="200"
+    android:viewportHeight="80">
+    <group
+        android:translateX="13"
+        android:translateY="54">
+        <path
+            android:pathData="M0,0V-28H15.5M0,-14.5H12.5"
+            android:strokeWidth="5"
+            android:strokeColor="@color/splash_wordmark"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group
+        android:translateX="38"
+        android:translateY="54">
+        <path
+            android:pathData="M0,0V-29"
+            android:strokeWidth="5"
+            android:strokeColor="@color/splash_wordmark"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group
+        android:translateX="46.5"
+        android:translateY="54">
+        <path
+            android:pathData="M0,-9.5H18A9,9.5 0,0 0,0 -9.5A9,9.5 0,0 0,15.7 -3.1"
+            android:strokeWidth="5"
+            android:strokeColor="@color/splash_wordmark"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group
+        android:translateX="72"
+        android:translateY="54">
+        <path
+            android:pathData="M0,0L15,-19M0,-19L15,0"
+            android:strokeWidth="5"
+            android:strokeColor="@color/splash_wordmark"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group
+        android:translateX="96"
+        android:translateY="54">
+        <path
+            android:pathData="M0,0V-28L19,0V-28"
+            android:strokeWidth="5"
+            android:strokeColor="@color/splash_wordmark"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group
+        android:translateX="124"
+        android:translateY="54">
+        <path
+            android:pathData="M0,-9.5A9.5,9.5 0,0 0,19 -9.5A9.5,9.5 0,0 0,0 -9.5Z"
+            android:strokeWidth="5"
+            android:strokeColor="@color/splash_wordmark"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group
+        android:translateX="149.5"
+        android:translateY="54">
+        <path
+            android:pathData="M5,-25.5V-6A6,6 0,0 0,11 0H12.5M0,-19H12.5"
+            android:strokeWidth="5"
+            android:strokeColor="@color/splash_wordmark"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group
+        android:translateX="169"
+        android:translateY="54">
+        <path
+            android:pathData="M0,-9.5H18A9,9.5 0,0 0,0 -9.5A9,9.5 0,0 0,15.7 -3.1"
+            android:strokeWidth="5"
+            android:strokeColor="@color/splash_wordmark"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
