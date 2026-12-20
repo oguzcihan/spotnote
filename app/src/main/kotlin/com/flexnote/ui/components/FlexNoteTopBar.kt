@@ -122,6 +122,7 @@ class TopBarActions(
     val onBackup: () -> Unit,
     val onRestore: () -> Unit,
     val onFullscreen: () -> Unit,
+    val onToggleWritingLock: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onThemeModeChange: (ThemeMode) -> Unit,
     val onSelectTool: (DrawingTool) -> Unit,
@@ -147,10 +148,16 @@ class TopBarActions(
 
 /** Two compact rows: tools on top, document tabs and view actions below. Hairlines instead of shadows. */
 @Composable
-fun FlexNoteTopBar(state: WorkspaceUiState, actions: TopBarActions, tabDrag: TabDragState, modifier: Modifier = Modifier) {
+fun FlexNoteTopBar(
+    state: WorkspaceUiState,
+    actions: TopBarActions,
+    tabDrag: TabDragState,
+    modifier: Modifier = Modifier,
+    isWritingLocked: Boolean = false,
+) {
     Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
         Column {
-            ToolRow(state, actions)
+            ToolRow(state, actions, isWritingLocked)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             TabRow(state, actions, tabDrag)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -159,7 +166,7 @@ fun FlexNoteTopBar(state: WorkspaceUiState, actions: TopBarActions, tabDrag: Tab
 }
 
 @Composable
-private fun ToolRow(state: WorkspaceUiState, actions: TopBarActions) {
+private fun ToolRow(state: WorkspaceUiState, actions: TopBarActions, isWritingLocked: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -217,6 +224,12 @@ private fun ToolRow(state: WorkspaceUiState, actions: TopBarActions) {
         }
         BarButton(FlexIcons.Undo, "Undo", actions.onUndo, enabled = state.undoRedoState.canUndo)
         BarButton(FlexIcons.Redo, "Redo", actions.onRedo, enabled = state.undoRedoState.canRedo)
+        BarButton(
+            if (isWritingLocked) FlexIcons.Lock else FlexIcons.LockOpen,
+            if (isWritingLocked) "Unlock" else "Lock for writing",
+            actions.onToggleWritingLock,
+            active = isWritingLocked,
+        )
         MoreMenu(state, actions)
     }
 }

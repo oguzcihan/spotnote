@@ -35,6 +35,7 @@ import com.flexnote.ui.theme.FlexNoteTheme
 import com.flexnote.ui.theme.isDark
 import com.flexnote.ui.theme.windowBackgroundArgb
 import com.flexnote.ui.workspace.WorkspaceSplitScreen
+import com.flexnote.ui.workspace.rememberWritingLock
 import kotlinx.coroutines.launch
 
 /**
@@ -90,6 +91,7 @@ class MainActivity : ComponentActivity() {
                     if (uri != null) viewModel.prepareRestore(uri)
                 }
 
+                val writingLock = rememberWritingLock(this, uiState.isLibraryOpen, viewModel::showStatus)
                 WorkspaceSplitScreen(
                     uiState = uiState,
                     viewModel = viewModel,
@@ -102,6 +104,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestBackup = { backupLauncher.launch(BackupFormat.defaultFileName(System.currentTimeMillis())) },
                     onRequestRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                    writingLock = writingLock,
                 )
             }
         }

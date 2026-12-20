@@ -114,6 +114,7 @@ fun WorkspaceSplitScreen(
     onRequestExportPdf: () -> Unit,
     onRequestBackup: () -> Unit = {},
     onRequestRestore: () -> Unit = {},
+    writingLock: WritingLock? = null,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(uiState.statusMessage) {
@@ -122,7 +123,7 @@ fun WorkspaceSplitScreen(
         viewModel.dismissStatusMessage()
     }
 
-    val actions = remember(viewModel, onRequestExportPdf, onRequestBackup, onRequestRestore) {
+    val actions = remember(viewModel, onRequestExportPdf, onRequestBackup, onRequestRestore, writingLock) {
         TopBarActions(
             onOpenLibrary = viewModel::openLibrary,
             onSelectTab = viewModel::openDocument,
@@ -153,6 +154,7 @@ fun WorkspaceSplitScreen(
             onBackup = onRequestBackup,
             onRestore = onRequestRestore,
             onFullscreen = { viewModel.setFullscreen(true) },
+            onToggleWritingLock = { writingLock?.toggle() },
             onOpenSettings = {
                 if (viewModel.uiState.value.isShortcutSettingsOpen) {
                     viewModel.closeShortcutSettings()
@@ -187,7 +189,7 @@ fun WorkspaceSplitScreen(
         topBar = {
             if (!uiState.isLibraryOpen && !uiState.isFullscreen) {
                 Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-                    FlexNoteTopBar(uiState, actions, tabDrag)
+                    FlexNoteTopBar(uiState, actions, tabDrag, isWritingLocked = writingLock?.isOn == true)
                 }
             }
         },
