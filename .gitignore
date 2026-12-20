@@ -15,3 +15,6 @@ captures/
 *.aab
 *.jks
 *.keystore
+
+# Agent working notes (design drafts and plans), kept locally
+docs/superpowers/
