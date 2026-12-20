@@ -55,15 +55,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.flexnote.core.domain.layout.FloatRect
 import com.flexnote.core.domain.layout.SplitSide
 import com.flexnote.ui.components.FlexNoteTopBar
 import com.flexnote.ui.components.FloatingQuickToolPill
@@ -98,6 +101,8 @@ import com.flexnote.ui.state.annotatedPages
 import com.flexnote.ui.state.WorkspaceUiState
 import com.flexnote.ui.state.WorkspaceViewModel
 import com.flexnote.ui.sticky.StickyNoteWindow
+import com.flexnote.ui.sticky.StickyPageCallbacks
+import com.flexnote.ui.sticky.StickyPageModel
 import com.flexnote.ui.theme.isDark
 
 /** Root screen switching between the library and the document workspace. */
@@ -258,6 +263,21 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
     }
 
     var areaSize by remember { mutableStateOf(IntSize.Zero) }
+    // Where the part of the open sticky note is on screen, until its window has been placed.
+    var stickyPart by remember(uiState.openSticky?.note?.stickyId) { mutableStateOf<FloatRect?>(null) }
+    val stickyCallbacks = remember(viewModel) {
+        StickyPageCallbacks(
+            onOpen = { viewModel.openSticky(it, goToPart = false) },
+            onPartPositioned = { id, rect ->
+                val open = viewModel.uiState.value.openSticky
+                // Later positions are of no use, and storing them would recompose the workspace while zooming.
+                if (open != null && open.note.stickyId == id && open.bounds == null) stickyPart = rect
+            },
+            onClipToSticky = viewModel::clipToSticky,
+            onClipToCards = viewModel::clipToCards,
+            onDismissClip = viewModel::dismissClip,
+        )
+    }
     val side = uiState.splitSide
     val density = LocalDensity.current
     Box(modifier.fillMaxSize().onSizeChanged { areaSize = it }) {
@@ -272,7 +292,7 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
                 viewModel.adjustSplitRatio(deltaPx / total.coerceAtLeast(1))
             },
             modifier = Modifier.fillMaxSize(),
-            main = { Reader(uiState, viewModel) },
+            main = { Reader(uiState, viewModel, stickyCallbacks) },
             second = {
                 val insets = if (uiState.isFullscreen) WindowInsets.safeDrawing else WindowInsets.navigationBars
                 NotesPane(
@@ -285,9 +305,19 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
         if (uiState.isNotesFloating || uiState.openSticky != null) {
             // After the reader, so above it. The reader keeps the full workspace, spreads included.
             var floatArea by remember { mutableStateOf(IntSize.Zero) }
-            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).onSizeChanged { floatArea = it }) {
+            var floatOrigin by remember { mutableStateOf<Offset?>(null) }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .onSizeChanged { floatArea = it }
+                    .onGloballyPositioned { floatOrigin = it.positionInRoot() },
+            ) {
                 if (uiState.isNotesFloating) FloatingNotes(uiState, viewModel, floatArea)
-                StickyNoteWindow(uiState, viewModel, uiState.pagerTools(uiState.themeMode.isDark()), floatArea, partInArea = null)
+                val part = floatOrigin?.let { origin ->
+                    stickyPart?.let { it.copy(left = it.left - origin.x, top = it.top - origin.y) }
+                }
+                StickyNoteWindow(uiState, viewModel, uiState.pagerTools(uiState.themeMode.isDark()), floatArea, part)
             }
         }
         if (uiState.isShortcutSettingsOpen) {
@@ -421,14 +451,21 @@ internal fun WorkspaceUiState.pagerTools(systemDark: Boolean) = PagerTools(
 
 /** One editable document with its own search bar, side panel and selection actions. */
 @Composable
-private fun DocumentPane(id: PaneId, uiState: WorkspaceUiState, viewModel: WorkspaceViewModel, modifier: Modifier) {
+private fun DocumentPane(
+    id: PaneId,
+    uiState: WorkspaceUiState,
+    viewModel: WorkspaceViewModel,
+    modifier: Modifier,
+    /** Set for the document being read: only that one has sticky notes. */
+    stickyCallbacks: StickyPageCallbacks? = null,
+) {
     val context = LocalContext.current
     val pane = uiState.pane(id)
     val session = viewModel.session(id)
     val callbacks = remember(viewModel, id) {
         PagerCallbacks(
             currentStrokeStyle = { viewModel.uiState.value.activeStrokeStyle },
-            onExcerptCaptured = { page, rect -> viewModel.captureExcerpt(id, page, rect) },
+            onExcerptCaptured = { page, rect -> viewModel.onClipFramed(id, page, rect) },
             onStylusPacket = viewModel::onStylusPacketObserved,
             onTelemetry = viewModel::onTelemetryUpdated,
             onOpenPageSearch = {
@@ -461,6 +498,8 @@ private fun DocumentPane(id: PaneId, uiState: WorkspaceUiState, viewModel: Works
                 isPagingLocked = uiState.isStylusEngaged,
                 preloadedPages = if (id == PaneId.MAIN) 1 else 0,
                 allowSpread = id == PaneId.MAIN && !uiState.isNotesDocked,
+                stickies = stickyCallbacks?.let { StickyPageModel(uiState.stickyNotes, uiState.openSticky?.note, pane.pendingClip) },
+                stickyCallbacks = stickyCallbacks,
                 modifier = Modifier.fillMaxSize().then(
                     if (id == PaneId.MAIN) {
                         val neighbor = uiState.splitSide.takeIf { uiState.isNotesDocked }
@@ -482,6 +521,7 @@ private fun DocumentPane(id: PaneId, uiState: WorkspaceUiState, viewModel: Works
                             },
                             onMarkUp = session::markUpSelection,
                             onAddToNotes = { viewModel.sendSelectionToNotes(id) },
+                            onStickyNote = if (stickyCallbacks != null) viewModel::selectionToSticky else null,
                             onTranslate = {
                                 if (!context.sendText(Intent.ACTION_TRANSLATE, text)) {
                                     viewModel.showStatus("No translation app is installed")
@@ -565,9 +605,9 @@ private fun DocumentPane(id: PaneId, uiState: WorkspaceUiState, viewModel: Works
 }
 
 @Composable
-private fun Reader(uiState: WorkspaceUiState, viewModel: WorkspaceViewModel) {
+private fun Reader(uiState: WorkspaceUiState, viewModel: WorkspaceViewModel, stickyCallbacks: StickyPageCallbacks) {
     Box(Modifier.fillMaxSize()) {
-        DocumentPane(PaneId.MAIN, uiState, viewModel, Modifier.fillMaxSize())
+        DocumentPane(PaneId.MAIN, uiState, viewModel, Modifier.fillMaxSize(), stickyCallbacks)
 
         // The top bar offers the same actions, so nothing covers the page unless it is hidden.
         if (uiState.isFullscreen) {

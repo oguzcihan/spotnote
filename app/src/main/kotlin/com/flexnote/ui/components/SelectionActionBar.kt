@@ -115,6 +115,8 @@ fun TextSelectionActions(
     onCopy: () -> Unit,
     onMarkUp: (TextMarkup) -> Unit,
     onAddToNotes: () -> Unit,
+    /** Null where sticky notes can not be attached. */
+    onStickyNote: (() -> Unit)? = null,
     onTranslate: () -> Unit,
     onLookUp: () -> Unit,
     onWebSearch: () -> Unit = {},
@@ -134,6 +136,7 @@ fun TextSelectionActions(
         ActionButton(Icons.Default.VisibilityOff, "Tape", { onMarkUp(TextMarkup.TAPE) })
         BarDivider()
         ActionButton(Icons.AutoMirrored.Filled.NoteAdd, "To notes", onAddToNotes)
+        if (onStickyNote != null) ActionButton(FlexIcons.Sticky, "Sticky note", onStickyNote)
         ActionButton(Icons.Default.Translate, "Translate", onTranslate)
         ActionButton(Icons.AutoMirrored.Filled.MenuBook, "Look up", onLookUp)
         ActionButton(Icons.Default.Search, "Search", onWebSearch)
@@ -166,6 +169,17 @@ private fun TextAppsButton(apps: List<TextApp>, onSelect: (TextApp) -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** What to make of an area framed with Clip. */
+@Composable
+fun ClipActions(onStickyNote: () -> Unit, onToCards: () -> Unit, onDismiss: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ActionButton(FlexIcons.Sticky, "Sticky note", onStickyNote)
+        ActionButton(Icons.AutoMirrored.Filled.NoteAdd, "To cards", onToCards)
+        BarDivider()
+        ActionButton(FlexIcons.Close, "Dismiss", onDismiss)
     }
 }
 

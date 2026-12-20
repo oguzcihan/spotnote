@@ -1,6 +1,9 @@
 package com.flexnote
 
 import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
@@ -59,12 +62,28 @@ internal class ComposeScreen {
     /** Nodes of every window, dialogs and menus included, by text or content description. */
     fun nodes(label: String): List<SemanticsNode> = allNodes().filter { label in it.labels() }
 
-    fun bounds(label: String): Rect = nodes(label).first().boundsInRoot
+    fun bounds(label: String): Rect = nodes(label).first().boundsInWindow
 
     fun click(label: String) {
         until("'$label' can be clicked") { clickable(label) != null }
         clickable(label)!!.config[SemanticsActions.OnClick].action!!.invoke()
         tick()
+    }
+
+    /** A real tap, through the window, so that whatever lies on top gets it. */
+    fun tap(x: Float, y: Float, tool: Int) {
+        val down = SystemClock.uptimeMillis()
+        for ((delay, action) in listOf(0L to MotionEvent.ACTION_DOWN, 30L to MotionEvent.ACTION_UP)) {
+            val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = tool }
+            val coords = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 0.5f; size = 0.01f }
+            val event = MotionEvent.obtain(
+                down, down + delay, action, 1, arrayOf(properties), arrayOf(coords), 0, 0, 1f, 1f, 0, 0,
+                InputDevice.SOURCE_TOUCHSCREEN, 0,
+            )
+            activity.window.decorView.dispatchTouchEvent(event)
+            event.recycle()
+            tick()
+        }
     }
 
     private fun clickable(label: String): SemanticsNode? = nodes(label).firstNotNullOfOrNull { node ->
@@ -79,6 +98,8 @@ internal class ComposeScreen {
 
     private fun allNodes(): List<SemanticsNode> =
         composeRoots().flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
+            // What a layout leaves out is neither drawn nor touchable, but stays in the tree.
+            .filter { it.layoutInfo.isPlaced }
 
     private fun composeRoots(): List<ViewRootForTest> =
         WindowInspector.getGlobalWindowViews().flatMap { it.descendants().filterIsInstance<ViewRootForTest>().toList() }

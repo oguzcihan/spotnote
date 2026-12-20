@@ -52,6 +52,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.doOnLayout
+import com.flexnote.core.domain.geometry.PageViewportTransform
 import com.flexnote.core.domain.input.PointerPacket
 import com.flexnote.core.domain.input.FountainPenSettings
 import com.flexnote.core.domain.input.PenCaptureSettings
@@ -65,6 +66,9 @@ import com.flexnote.core.domain.model.StrokeStyle
 import com.flexnote.ui.state.DocumentPaneState
 import com.flexnote.ui.state.DocumentSession
 import com.flexnote.ui.state.PageFocusRequest
+import com.flexnote.ui.sticky.StickyPageCallbacks
+import com.flexnote.ui.sticky.StickyPageModel
+import com.flexnote.ui.sticky.StickyPageOverlay
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -115,6 +119,9 @@ fun SinglePagePdfPager(
     preloadedPages: Int = 1,
     /** Only the full-width MAIN pane may show two pages at once (never in split view). */
     allowSpread: Boolean = false,
+    /** Sticky notes of the document; null in a pane that does not show them. */
+    stickies: StickyPageModel? = null,
+    stickyCallbacks: StickyPageCallbacks? = null,
     selectionActions: @Composable BoxScope.(anchorPx: RectF) -> Unit,
 ) {
     val document = pane.document
@@ -137,7 +144,7 @@ fun SinglePagePdfPager(
         key(document.documentId, spread != null, tools.view.coverAlone) {
             DocumentPager(
                 document.documentId, document.pageCount, spread, pane, session, tools, callbacks,
-                isPagingLocked, preloadedPages, Modifier.fillMaxSize(), constraints.maxWidth, selectionActions,
+                isPagingLocked, preloadedPages, Modifier.fillMaxSize(), constraints.maxWidth, stickies, stickyCallbacks, selectionActions,
             )
         }
     }
@@ -157,6 +164,8 @@ private fun DocumentPager(
     modifier: Modifier,
     /** The pane width known from constraints, so pages render at once instead of after the first layout. */
     initialWidthPx: Int,
+    stickies: StickyPageModel?,
+    stickyCallbacks: StickyPageCallbacks?,
     selectionActions: @Composable BoxScope.(anchorPx: RectF) -> Unit,
 ) {
     // Pager items are pages, or spreads in spread mode (then the session's page is the spread's left page).
@@ -167,6 +176,7 @@ private fun DocumentPager(
         pageCount = { spread?.spreadCount ?: pageCount },
     )
     val visiblePages = pagesOfItem(pagerState.currentPage)
+    val isPagerSettled = remember(pagerState) { { !pagerState.isScrollInProgress } }
     // Zoom is per page view; the pager may only swipe while none of the visible pages is zoomed.
     val zoomedPages = remember { mutableStateMapOf<Int, Boolean>() }
     var selectionAnchor by remember { mutableStateOf<RectF?>(null) }
@@ -214,6 +224,9 @@ private fun DocumentPager(
                     session = session,
                     tools = tools,
                     callbacks = callbacks,
+                    stickies = stickies,
+                    stickyCallbacks = stickyCallbacks,
+                    isPagerSettled = isPagerSettled,
                     onSelectionAnchorChanged = { selectionAnchor = it },
                     onTapeAnswer = { tapeAnswer = it },
                     onZoomChanged = { session.setCurrentPageZoomed(it) },
@@ -236,6 +249,9 @@ private fun DocumentPager(
                                 session = session,
                                 tools = tools,
                                 callbacks = callbacks,
+                                stickies = stickies,
+                                stickyCallbacks = stickyCallbacks,
+                                isPagerSettled = isPagerSettled,
                                 onSelectionAnchorChanged = { selectionAnchor = it },
                                 onTapeAnswer = { tapeAnswer = it },
                                 onZoomChanged = { zoomed ->
@@ -327,6 +343,9 @@ private fun DocumentPage(
     session: DocumentSession,
     tools: PagerTools,
     callbacks: PagerCallbacks,
+    stickies: StickyPageModel?,
+    stickyCallbacks: StickyPageCallbacks?,
+    isPagerSettled: () -> Boolean,
     onSelectionAnchorChanged: (RectF?) -> Unit,
     onTapeAnswer: (TapeAnswerRequest?) -> Unit,
     onZoomChanged: (Boolean) -> Unit,
@@ -377,65 +396,79 @@ private fun DocumentPage(
     val revealedTapes = remember(pane.revealedTapeIds) { pane.revealedTapeIds.toSet() }
     val isPageCurrent by rememberUpdatedState(isCurrentPage)
     val zoomCallback by rememberUpdatedState(onZoomChanged)
-    IsolatedTouchView(
-        factory = { ctx ->
-            PdfInkPageView(ctx).apply {
-                strokeStyleProvider = callbacks.currentStrokeStyle
-                onStrokesEdited = { removed, added -> session.onStrokesEdited(pageIndex, removed, added) }
-                onTextBoxMoved = session::onTextBoxMoved
-                onTextBoxTapped = { existing, at -> session.onTextBoxTapped(pageIndex, existing, at) }
-                textSelectionProvider = { start, end -> session.resolveTextSelection(pageIndex, start, end) }
-                onTextSelected = { session.onTextSelected(pageIndex, it) }
-                onLassoSelected = { session.onLassoSelected(pageIndex, it) }
-                this.onSelectionAnchorChanged = onSelectionAnchorChanged
-                onExcerptCaptured = callbacks.onExcerptCaptured
-                onUndoRequested = session::undo
-                onRedoRequested = session::redo
-                onStylusEngagementChanged = session::setStylusEngaged
-                onStylusPacketObserved = callbacks.onStylusPacket
-                onTelemetryUpdated = callbacks.onTelemetry
-                onDetailRequested = { detailRequest = it }
-                onTapeToggled = session::toggleTape
-                coveredTextProvider = { rect -> session.coveredText(pageIndex, rect) }
-                onTapeAnswerRequested = { onTapeAnswer(it) }
-                onZoomStateChanged = { if (isPageCurrent) zoomCallback(it.isZoomed) }
-            }
-        },
-        update = { view ->
-            view.bindPage(documentId, pageIndex, metrics.widthPt, metrics.heightPt)
-            view.setPageBitmap(bitmap, metrics.widthPt, metrics.heightPt)
-            view.setDetailTile(detailTile?.first, detailTile?.second)
-            view.setTone(tools.tone)
-            view.setViewBehaviour(tools.view.pressureWidth, tools.view.holdToSnap, tools.view.tapeAnswerPopup)
-            view.setStrokeStyle(tools.strokeStyle)
-            view.setPremiumPenSettings(tools.premiumPen)
-            view.setFountainPenSettings(tools.fountainPen)
-            view.setPenCapture(tools.penCapture)
-            view.setHoverPreviewEnabled(tools.showHoverPreview)
-            view.setScribbleToEraseEnabled(tools.scribbleToErase)
-            view.setEraserOptions(tools.eraserRadiusPt, tools.isPartialEraser)
-            view.setDryStrokes(pane.pageStrokesMap[pageIndex] ?: emptyList())
-            view.setTextBoxes(pane.pageTextBoxesMap[pageIndex] ?: emptyList())
-            view.setSelections(
-                textRects = pane.textSelection?.takeIf { it.pageIndex == pageIndex }?.selection?.lineRects.orEmpty(),
-                strokeIds = pane.lassoSelection?.takeIf { it.pageIndex == pageIndex }?.strokeIds.orEmpty(),
+    val viewport = remember { mutableStateOf<PageViewportTransform?>(null) }
+    Box(modifier) {
+        IsolatedTouchView(
+            factory = { ctx ->
+                PdfInkPageView(ctx).apply {
+                    strokeStyleProvider = callbacks.currentStrokeStyle
+                    onStrokesEdited = { removed, added -> session.onStrokesEdited(pageIndex, removed, added) }
+                    onTextBoxMoved = session::onTextBoxMoved
+                    onTextBoxTapped = { existing, at -> session.onTextBoxTapped(pageIndex, existing, at) }
+                    textSelectionProvider = { start, end -> session.resolveTextSelection(pageIndex, start, end) }
+                    onTextSelected = { session.onTextSelected(pageIndex, it) }
+                    onLassoSelected = { session.onLassoSelected(pageIndex, it) }
+                    this.onSelectionAnchorChanged = onSelectionAnchorChanged
+                    onExcerptCaptured = callbacks.onExcerptCaptured
+                    onUndoRequested = session::undo
+                    onRedoRequested = session::redo
+                    onStylusEngagementChanged = session::setStylusEngaged
+                    onStylusPacketObserved = callbacks.onStylusPacket
+                    onTelemetryUpdated = callbacks.onTelemetry
+                    onDetailRequested = { detailRequest = it }
+                    onTapeToggled = session::toggleTape
+                    coveredTextProvider = { rect -> session.coveredText(pageIndex, rect) }
+                    onTapeAnswerRequested = { onTapeAnswer(it) }
+                    onViewportChanged = { viewport.value = it }
+                    onZoomStateChanged = { if (isPageCurrent) zoomCallback(it.isZoomed) }
+                }
+            },
+            update = { view ->
+                view.bindPage(documentId, pageIndex, metrics.widthPt, metrics.heightPt)
+                view.setPageBitmap(bitmap, metrics.widthPt, metrics.heightPt)
+                view.setDetailTile(detailTile?.first, detailTile?.second)
+                view.setTone(tools.tone)
+                view.setViewBehaviour(tools.view.pressureWidth, tools.view.holdToSnap, tools.view.tapeAnswerPopup)
+                view.setStrokeStyle(tools.strokeStyle)
+                view.setPremiumPenSettings(tools.premiumPen)
+                view.setFountainPenSettings(tools.fountainPen)
+                view.setPenCapture(tools.penCapture)
+                view.setHoverPreviewEnabled(tools.showHoverPreview)
+                view.setScribbleToEraseEnabled(tools.scribbleToErase)
+                view.setEraserOptions(tools.eraserRadiusPt, tools.isPartialEraser)
+                view.setDryStrokes(pane.pageStrokesMap[pageIndex] ?: emptyList())
+                view.setTextBoxes(pane.pageTextBoxesMap[pageIndex] ?: emptyList())
+                view.setSelections(
+                    textRects = pane.textSelection?.takeIf { it.pageIndex == pageIndex }?.selection?.lineRects.orEmpty(),
+                    strokeIds = pane.lassoSelection?.takeIf { it.pageIndex == pageIndex }?.strokeIds.orEmpty(),
+                )
+                val search = pane.search
+                view.setSearchHighlights(
+                    all = search?.hits.orEmpty().filter { it.pageIndex == pageIndex }.flatMap { it.lineRects },
+                    active = search?.activeHit?.takeIf { it.pageIndex == pageIndex }?.lineRects.orEmpty(),
+                )
+                view.setRevealedTapes(revealedTapes)
+                view.setBacklinkHighlight(highlightRect, highlightAlpha)
+                if (!isCurrentPage) view.resetZoom()
+                pendingFocus?.takeIf { it.zoomToRect }?.rectPt?.let { rect ->
+                    view.doOnLayout { view.focusOnRect(rect) }
+                    pendingFocus = null
+                }
+                if (pendingFocus?.zoomToRect == false) pendingFocus = null
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (stickies != null && stickyCallbacks != null) {
+            StickyPageOverlay(
+                pageIndex = pageIndex,
+                transform = { viewport.value },
+                isSettled = isPagerSettled,
+                model = stickies,
+                callbacks = stickyCallbacks,
+                modifier = Modifier.fillMaxSize(),
             )
-            val search = pane.search
-            view.setSearchHighlights(
-                all = search?.hits.orEmpty().filter { it.pageIndex == pageIndex }.flatMap { it.lineRects },
-                active = search?.activeHit?.takeIf { it.pageIndex == pageIndex }?.lineRects.orEmpty(),
-            )
-            view.setRevealedTapes(revealedTapes)
-            view.setBacklinkHighlight(highlightRect, highlightAlpha)
-            if (!isCurrentPage) view.resetZoom()
-            pendingFocus?.takeIf { it.zoomToRect }?.rectPt?.let { rect ->
-                view.doOnLayout { view.focusOnRect(rect) }
-                pendingFocus = null
-            }
-            if (pendingFocus?.zoomToRect == false) pendingFocus = null
-        },
-        modifier = modifier,
-    )
+        }
+    }
 }
 
 private const val RENDER_WIDTH_STEP_PX = 400

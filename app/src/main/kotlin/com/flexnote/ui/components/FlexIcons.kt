@@ -116,5 +116,7 @@ internal object FlexIcons {
     val Notebook = icon("Notebook") { line("M6 3.5h12v17H6zM9 3.5v17M12 8h3") }
     val Pdf = icon("Pdf") { line("M7 3.5h8l4 4v13H7zM15 3.5v4h4M9.5 14h5") }
     val Filter = icon("Filter") { line("M4 6h16M7 12h10M10 18h4") }
+    /** A square note with a folded corner. */
+    val Sticky = icon("Sticky") { line("M5 4.5h14v9.5l-5.5 5.5H5zM19 14h-5.5v5.5M8.5 9h7M8.5 12.5h3.5") }
     val Rename = icon("Rename") { line("M14.5 5.5l4 4L8 20H4v-4zM12.5 7.5l4 4") }
 }
