@@ -50,7 +50,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.flexnote.core.domain.layout.FloatRect
 import com.flexnote.core.domain.layout.FloatingWindowBounds
-import com.flexnote.core.domain.layout.FloatingWindowFractions
 import com.flexnote.core.domain.model.PageTone
 import com.flexnote.core.domain.model.StickyColor
 import com.flexnote.core.domain.model.StickyNote
@@ -100,21 +99,18 @@ fun StickyNoteWindow(
         val bounds = sticky.bounds
         LaunchedEffect(bounds == null, partInArea != null, areaSize) {
             if (bounds != null || areaSize.width <= 0 || areaSize.height <= 0) return@LaunchedEffect
-            val place = if (partInArea == null) {
-                delay(PLACEMENT_TIMEOUT_MS)
-                FloatingWindowFractions()
-            } else {
-                with(density) {
-                    val areaWidth = areaSize.width.toFloat()
-                    val areaHeight = areaSize.height.toFloat()
-                    val rect = StickyPlacement.beside(
-                        partInArea, uiState.stickyWidthDp.dp.toPx(), uiState.stickyHeightDp.dp.toPx(),
-                        areaWidth, areaHeight, PART_GAP.toPx(),
-                    )
-                    FloatingWindowBounds.toFractions(rect, areaWidth, areaHeight)
-                }
+            if (partInArea == null) delay(PLACEMENT_TIMEOUT_MS)
+            val areaWidth = areaSize.width.toFloat()
+            val areaHeight = areaSize.height.toFloat()
+            val rect = with(density) {
+                // Without a part on screen: at the right edge, half way down.
+                val part = partInArea ?: FloatRect(areaWidth, (areaHeight - uiState.stickyHeightDp.dp.toPx()) / 2f, 0f, 0f)
+                StickyPlacement.beside(
+                    part, uiState.stickyWidthDp.dp.toPx(), uiState.stickyHeightDp.dp.toPx(),
+                    areaWidth, areaHeight, PART_GAP.toPx(),
+                )
             }
-            viewModel.stickies.setBounds(place)
+            viewModel.stickies.setBounds(FloatingWindowBounds.toFractions(rect, areaWidth, areaHeight))
         }
         if (bounds != null) {
             val color = sticky.note.color

@@ -109,6 +109,38 @@ class StickyPageOverlayRobolectricTest {
         viewModel.closeSticky()
         screen.until("the outline is gone") { screen.nodes(OUTLINE).isEmpty() }
 
+        // A part on the right half: the window goes to its left, in the size last used.
+        runBlocking { app.stickyNoteRepository.upsert(note("C", documentId, 0, PdfRect(420f, 160f, 560f, 300f))) }
+        screen.until("the third marker shows") { screen.nodes("Sticky note: C").isNotEmpty() }
+        viewModel.setStickySize(300f, 350f)
+        viewModel.openSticky("C", goToPart = false)
+        screen.until("the note is open") { state.openSticky?.note?.stickyId == "C" && state.openSticky?.bounds != null }
+        val placed = state.openSticky!!.bounds!!
+        val partLeft = page(0).inWindow(PdfPoint(420f, 160f)).first
+        assertEquals(300f / 1280f, placed.width, 0.001f)
+        assertTrue("Left of the part: $placed, part starts at $partLeft", (placed.left + placed.width) * 1280f <= partLeft)
+        viewModel.closeSticky()
+        screen.settle()
+
+        // A hand resting on a marker opens nothing; a finger tap and the pen do.
+        val spot = screen.bounds("Sticky note: A").center
+        viewModel.main.setStylusEngaged(true)
+        screen.tap(spot.x, spot.y, MotionEvent.TOOL_TYPE_FINGER)
+        screen.settle()
+        assertNull("Hand while the pen writes", state.openSticky)
+        screen.tap(spot.x, spot.y, MotionEvent.TOOL_TYPE_STYLUS)
+        screen.until("the pen opens it") { state.openSticky?.note?.stickyId == "A" }
+        viewModel.closeSticky()
+        viewModel.main.setStylusEngaged(false)
+        screen.settle()
+        screen.tap(spot.x, spot.y, MotionEvent.TOOL_TYPE_FINGER, holdTicks = 50)
+        screen.settle()
+        assertNull("Hand that rested for a second", state.openSticky)
+        screen.tap(spot.x, spot.y, MotionEvent.TOOL_TYPE_FINGER)
+        screen.until("a finger tap opens it") { state.openSticky?.note?.stickyId == "A" }
+        viewModel.closeSticky()
+        screen.settle()
+
         // Clip asks what to make of the area.
         page(0).onExcerptCaptured!!.invoke(0, PART)
         screen.until("the clip menu shows") { screen.nodes("To cards").isNotEmpty() && screen.nodes("Sticky note").isNotEmpty() }

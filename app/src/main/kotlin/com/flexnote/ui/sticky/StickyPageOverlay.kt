@@ -2,7 +2,9 @@ package com.flexnote.ui.sticky
 
 import android.graphics.RectF
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,12 +31,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -62,6 +69,8 @@ data class StickyPageModel(val notes: List<StickyNote>, val openNote: StickyNote
 
 class StickyPageCallbacks(
     val onOpen: (stickyId: String) -> Unit,
+    /** The pen is in use somewhere, so a finger on the page is most likely the resting hand. */
+    val isStylusEngaged: () -> Boolean,
     /** Where the visible part of the open note is, in pixels of the Compose root. */
     val onPartPositioned: (stickyId: String, inRoot: FloatRect) -> Unit,
     val onClipToSticky: () -> Unit,
@@ -89,7 +98,7 @@ fun StickyPageOverlay(
         model.openNote?.takeIf { it.pageIndex == pageIndex }?.let { note ->
             key(note.stickyId) { OpenPart(note, transform, isSettled, callbacks.onPartPositioned) }
         }
-        Markers(model.notes.filter { it.pageIndex == pageIndex }, transform, callbacks.onOpen)
+        Markers(model.notes.filter { it.pageIndex == pageIndex }, transform, callbacks)
         model.pendingClip?.takeIf { it.pageIndex == pageIndex }?.let { clip ->
             PartFrame(clip.rectPt, MaterialTheme.colorScheme.primary, transform, Modifier)
             transform()?.let { t ->
@@ -151,11 +160,11 @@ private fun PartFrame(rectPt: PdfRect, color: Color, transform: () -> PageViewpo
 
 /** Markers keep their size and sit on the top right corner of their part, while that is in view. */
 @Composable
-private fun Markers(notes: List<StickyNote>, transform: () -> PageViewportTransform?, onOpen: (String) -> Unit) {
+private fun Markers(notes: List<StickyNote>, transform: () -> PageViewportTransform?, callbacks: StickyPageCallbacks) {
     if (notes.isEmpty()) return
     Layout(
         modifier = Modifier.fillMaxSize(),
-        content = { notes.forEach { note -> key(note.stickyId) { Marker(note, onClick = { onOpen(note.stickyId) }) } } },
+        content = { notes.forEach { note -> key(note.stickyId) { Marker(note, callbacks.isStylusEngaged, onClick = { callbacks.onOpen(note.stickyId) }) } } },
     ) { measurables, constraints ->
         val placeables = measurables.map { it.measure(Constraints()) }
         val width = constraints.maxWidth.toFloat()
@@ -181,15 +190,35 @@ private fun Markers(notes: List<StickyNote>, transform: () -> PageViewportTransf
     }
 }
 
+/**
+ * A tap of the pen, or a short one of a finger while the pen is not in use. Opening a note ends the
+ * writing in another one, so a hand resting on a marker must never do it, not even when it lifts.
+ */
+private suspend fun PointerInputScope.detectDeliberateTap(isStylusEngaged: () -> Boolean, onTap: () -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown()
+    val isPen = down.type == PointerType.Stylus || down.type == PointerType.Eraser
+    val wasEngaged = isStylusEngaged()
+    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+    val isResting = up.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+    if (!isPen && (isResting || wasEngaged || isStylusEngaged())) return@awaitEachGesture
+    up.consume()
+    onTap()
+}
+
 @Composable
-private fun Marker(note: StickyNote, onClick: () -> Unit) {
+private fun Marker(note: StickyNote, isStylusEngaged: () -> Boolean, onClick: () -> Unit) {
+    val open by rememberUpdatedState(onClick)
     val shape = RoundedCornerShape(7.dp)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(MARKER_SIZE)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Sticky note: ${note.title}" },
+            .pointerInput(Unit) { detectDeliberateTap(isStylusEngaged) { open() } }
+            .semantics {
+                contentDescription = "Sticky note: ${note.title}"
+                role = Role.Button
+                onClick { open(); true }
+            },
     ) {
         Box(
             contentAlignment = Alignment.Center,

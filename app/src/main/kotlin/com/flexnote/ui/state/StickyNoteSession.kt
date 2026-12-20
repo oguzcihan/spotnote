@@ -68,7 +68,10 @@ class StickyNoteSession(
         val note = current.stickyNotes.firstOrNull { it.stickyId == stickyId && it.stickyId !in goneIds } ?: return
         if (current.isLibraryOpen || current.main.document?.documentId != note.documentId) return
         close()
-        update { it.copy(openSticky = OpenSticky(note, strokes), isStickyFocused = true) }
+        // The height is saved after the ink, so it may lag behind; ink below the paper could not be reached.
+        val inkBottom = strokes.maxOfOrNull { it.boundingBoxPt.bottomPt } ?: 0f
+        val paper = note.copy(paperHeightPt = StickyPaper.grownHeight(note.paperHeightPt, inkBottom))
+        update { it.copy(openSticky = OpenSticky(paper, strokes), isStickyFocused = true) }
     }
 
     fun flushInk() {
@@ -123,12 +126,15 @@ class StickyNoteSession(
     }
 
     fun undo() {
+        // Otherwise an older stroke would go, and the waiting one would then end the redo history.
+        flushInk()
         val command = undoStack.undo() as? PageCommand.ChangeStrokes ?: return
         onLassoSelected(emptySet())
         apply(command.copy(removed = command.added, added = command.removed))
     }
 
     fun redo() {
+        flushInk()
         val command = undoStack.redo() as? PageCommand.ChangeStrokes ?: return
         onLassoSelected(emptySet())
         apply(command)

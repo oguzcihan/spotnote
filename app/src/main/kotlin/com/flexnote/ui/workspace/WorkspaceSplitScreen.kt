@@ -263,15 +263,17 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
     }
 
     var areaSize by remember { mutableStateOf(IntSize.Zero) }
-    // Where the part of the open sticky note is on screen, until its window has been placed.
-    var stickyPart by remember(uiState.openSticky?.note?.stickyId) { mutableStateOf<FloatRect?>(null) }
+    // Which note's part is where on screen, until its window has been placed. Not keyed by the note:
+    // the callbacks below outlive a note and would go on writing to the state of an earlier one.
+    var stickyPart by remember { mutableStateOf<Pair<String, FloatRect>?>(null) }
     val stickyCallbacks = remember(viewModel) {
         StickyPageCallbacks(
             onOpen = { viewModel.openSticky(it, goToPart = false) },
+            isStylusEngaged = { viewModel.uiState.value.isStylusEngaged },
             onPartPositioned = { id, rect ->
                 val open = viewModel.uiState.value.openSticky
                 // Later positions are of no use, and storing them would recompose the workspace while zooming.
-                if (open != null && open.note.stickyId == id && open.bounds == null) stickyPart = rect
+                if (open != null && open.note.stickyId == id && open.bounds == null) stickyPart = id to rect
             },
             onClipToSticky = viewModel::clipToSticky,
             onClipToCards = viewModel::clipToCards,
@@ -315,7 +317,8 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
             ) {
                 if (uiState.isNotesFloating) FloatingNotes(uiState, viewModel, floatArea)
                 val part = floatOrigin?.let { origin ->
-                    stickyPart?.let { it.copy(left = it.left - origin.x, top = it.top - origin.y) }
+                    stickyPart?.takeIf { (id, _) -> id == uiState.openSticky?.note?.stickyId }
+                        ?.let { (_, rect) -> rect.copy(left = rect.left - origin.x, top = rect.top - origin.y) }
                 }
                 StickyNoteWindow(uiState, viewModel, uiState.pagerTools(uiState.themeMode.isDark()), floatArea, part)
             }

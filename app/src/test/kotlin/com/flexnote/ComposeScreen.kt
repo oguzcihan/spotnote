@@ -71,18 +71,18 @@ internal class ComposeScreen {
     }
 
     /** A real tap, through the window, so that whatever lies on top gets it. */
-    fun tap(x: Float, y: Float, tool: Int) {
+    fun tap(x: Float, y: Float, tool: Int, holdTicks: Int = 1) {
         val down = SystemClock.uptimeMillis()
-        for ((delay, action) in listOf(0L to MotionEvent.ACTION_DOWN, 30L to MotionEvent.ACTION_UP)) {
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = tool }
             val coords = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 0.5f; size = 0.01f }
             val event = MotionEvent.obtain(
-                down, down + delay, action, 1, arrayOf(properties), arrayOf(coords), 0, 0, 1f, 1f, 0, 0,
+                down, SystemClock.uptimeMillis(), action, 1, arrayOf(properties), arrayOf(coords), 0, 0, 1f, 1f, 0, 0,
                 InputDevice.SOURCE_TOUCHSCREEN, 0,
             )
             activity.window.decorView.dispatchTouchEvent(event)
             event.recycle()
-            tick()
+            repeat(if (action == MotionEvent.ACTION_DOWN) holdTicks else 1) { tick() }
         }
     }
 

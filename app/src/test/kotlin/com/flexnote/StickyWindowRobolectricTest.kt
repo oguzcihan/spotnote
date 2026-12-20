@@ -186,6 +186,6 @@ class StickyWindowPlacementRobolectricTest {
         assertInside(boundsFor(FloatRect(0f, 0f, 1280f, 800f)))
 
         // A part that is not on screen must not keep the note from opening.
-        assertEquals(FloatingWindowFractions(), boundsFor(null))
+        assertInside(boundsFor(null))
     }
 }

@@ -279,6 +279,31 @@ class StickyNotesRobolectricTest {
     }
 
     @Test
+    fun undoTakesTheStrokeTheViewStillHolds() {
+        val id = writtenSticky("a")
+        viewModel.stickies.inkFlusher = {
+            viewModel.stickies.inkFlusher = null
+            viewModel.stickies.onStrokesEdited(id, emptyList(), listOf(stroke("b", id)))
+        }
+        viewModel.undo()
+        assertEquals(listOf("a"), state.openSticky!!.strokes.map { it.strokeId })
+        viewModel.redo()
+        assertEquals(setOf("a", "b"), state.openSticky!!.strokes.map { it.strokeId }.toSet())
+    }
+
+    @Test
+    fun paperIsNeverShorterThanItsInk() {
+        val note = StickyNote("low", pdf, 0, PART, "Low", createdAtEpochMs = 1L)
+        runBlocking {
+            app.stickyNoteRepository.upsert(note)
+            app.strokeRepository.replaceStrokes(emptyList(), listOf(stroke("s", "low", bottom = 699f)))
+        }
+        open("low")
+        // 700 pt of ink and 60 pt of margin, in steps of 200 pt from 360.
+        assertEquals(760f, state.openSticky!!.note.paperHeightPt, 0f)
+    }
+
+    @Test
     fun lassoEditsStayInTheSticky() {
         val id = writtenSticky("a")
         viewModel.stickies.onLassoSelected(setOf("a"))
