@@ -127,8 +127,17 @@ class StylusShortcutResolverTest {
     }
 
     @Test
+    fun barrelSlidesDoNothingUntilTheUserPicksAnAction() {
+        val resolver = StylusShortcutResolver(configProvider = { StylusShortcutConfig() })
+        for (gesture in listOf(FocusPenGesture.SLIDE_UP, FocusPenGesture.SLIDE_DOWN)) {
+            assertTrue(resolver.onKeyDown(gesture.keyCode, 0, 1L).isEmpty())
+            assertTrue(resolver.onKeyUp(gesture.keyCode, 2L).isEmpty())
+        }
+    }
+
+    @Test
     fun barrelSlidesStepTheSizeAndACapturedKeyWins() {
-        var config = StylusShortcutConfig()
+        var config = StylusShortcutConfig(slideUpAction = StylusShortcutAction.THICKER_STROKE)
         val resolver = StylusShortcutResolver(configProvider = { config })
         val up = FocusPenGesture.SLIDE_UP.keyCode
         assertEquals(listOf(ShortcutEffect.StepStrokeSize(1)), resolver.onKeyDown(up, 0, 1L))

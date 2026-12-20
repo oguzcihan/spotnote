@@ -92,7 +92,7 @@ FlexNote is a modular, offline-first Android tablet PDF reader and active-stylus
 ### 3.12 Premium Pen & Xiaomi Focus Pen Pro
 - `PREMIUM_PEN` is an ink style of the Pen tool: a flat nib whose width follows pressure, tilt and barrel rotation. `PremiumNib` holds its shape for the ink brush, the fallback painter and the PDF export alike.
 - Pressure curve, tilt switch and nib angle are resolved while writing (`PremiumPenInput`). In `FXSK` samples of this tool, `pressure` is curve-corrected and `orientationRadians` is the nib direction, so the format stays at v1 and later setting changes never alter old ink.
-- `FocusPenBridge` registers with the on-device HyperOS Pencil Engine only while the activity is resumed. It enables rotation (joystick events, `AXIS_LTRIGGER`, in turns) and the barrel gestures (key codes 194 to 197). Without the service the pen still writes with pressure and tilt.
+- `FocusPenBridge` registers with the on-device HyperOS Pencil Engine only while the activity is resumed. It enables rotation (joystick events, `AXIS_LTRIGGER`, in turns) and the barrel gestures (key codes 194 to 197). Without the service the pen still writes with pressure and tilt. Slide up and slide down are `NONE` by default (the pen reports few of the real slides, and a slipping finger changed the thickness while writing); thicker/thinner can be chosen in the pen settings.
 - The nib preview below a hovering pen is optional (`showHoverPreview`) and off by default.
 
 ### 3.13 Fountain Pen

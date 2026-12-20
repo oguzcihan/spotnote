@@ -40,8 +40,9 @@ data class StylusShortcutConfig(
     val scribbleToErase: Boolean = true,
     val squeezeAction: StylusShortcutAction = StylusShortcutAction.SWITCH_TO_ERASER,
     val doubleTapAction: StylusShortcutAction = StylusShortcutAction.SWITCH_TO_LAST_TOOL,
-    val slideUpAction: StylusShortcutAction = StylusShortcutAction.THICKER_STROKE,
-    val slideDownAction: StylusShortcutAction = StylusShortcutAction.THINNER_STROKE,
+    /** Slides are off: a finger slips along the barrel while writing, and the pen misses most real slides. */
+    val slideUpAction: StylusShortcutAction = StylusShortcutAction.NONE,
+    val slideDownAction: StylusShortcutAction = StylusShortcutAction.NONE,
 ) {
     /** A key the user captured explicitly wins over the built-in Focus Pen Pro gestures. */
     fun actionForKey(keyCode: Int): StylusShortcutAction? = when {
