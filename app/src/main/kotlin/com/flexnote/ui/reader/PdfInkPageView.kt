@@ -24,6 +24,7 @@ import androidx.ink.authoring.InProgressStrokesView
 import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
 import com.flexnote.core.domain.geometry.LassoSelector
+import com.flexnote.core.domain.geometry.PageFit
 import com.flexnote.core.domain.geometry.PageViewportTransform
 import com.flexnote.core.domain.geometry.PartialEraser
 import com.flexnote.core.domain.geometry.PremiumNib
@@ -144,6 +145,9 @@ class PdfInkPageView(
     private var isHoverPreviewEnabled = false
     private var isScribbleToEraseEnabled = true
     private var tone = PageTone.NONE
+
+    /** Set when this view is the paper of a sticky note instead of a PDF page. */
+    private var paper: PaperStyle? = null
     private var isPressureWidthEnabled = true
     private var isHoldToSnapEnabled = true
     private var isTapeAnswerPopupEnabled = true
@@ -250,6 +254,9 @@ class PdfInkPageView(
     var onRedoRequested: (() -> Unit)? = null
     var onStylusEngagementChanged: ((Boolean) -> Unit)? = null
     var onZoomStateChanged: ((PageViewportTransform) -> Unit)? = null
+
+    /** Every change of the page position, layout included, so that content above the page can follow it. */
+    var onViewportChanged: ((PageViewportTransform) -> Unit)? = null
     var onStylusPacketObserved: ((PointerPacket) -> Unit)? = null
     var onTelemetryUpdated: ((StylusTelemetrySnapshot) -> Unit)? = null
 
@@ -307,8 +314,25 @@ class PdfInkPageView(
         isFocusable = true
     }
 
+    /**
+     * Turns this view into note paper: it fills the width, scrolls vertically and ignores the tools
+     * that need a PDF. Call before [bindPage]; null makes it an ordinary page.
+     */
+    fun setPaper(style: PaperStyle?) {
+        val fitChanged = (paper == null) != (style == null)
+        paper = style
+        pdfBitmapLayer.setPaper(style)
+        if (fitChanged) applyViewportTransformOnFrame(viewportTransform.reset().copy(fit = pageFit))
+    }
+
+    private val pageFit: PageFit get() = if (paper != null) PageFit.WIDTH else PageFit.PAGE
+
     fun bindPage(documentId: String, pageIndex: Int, widthPt: Float, heightPt: Float) {
         if (this.documentId != documentId || this.pageIndex != pageIndex) flushPendingEdits()
+        if (paper != null && this.documentId == documentId && this.pageIndex == pageIndex && pageWidthPt == widthPt) {
+            setPaperHeight(heightPt)
+            return
+        }
         val pageChanged = this.documentId != documentId || this.pageIndex != pageIndex ||
             this.pageWidthPt != widthPt || this.pageHeightPt != heightPt
         this.documentId = documentId
@@ -324,9 +348,19 @@ class PdfInkPageView(
                 pageHeightPt = this.pageHeightPt,
                 viewportWidthPx = width.toFloat().coerceAtLeast(1f),
                 viewportHeightPx = height.toFloat().coerceAtLeast(1f),
+                fit = pageFit,
             )
             applyViewportTransformOnFrame(viewportTransform)
         }
+    }
+
+    /** Paper grows while it is being written on: neither the scroll position nor the ink may change. */
+    private fun setPaperHeight(heightPt: Float) {
+        if (pageHeightPt == heightPt) return
+        pageHeightPt = heightPt
+        pdfBitmapLayer.setPageBitmap(null, pageWidthPt, heightPt)
+        dryStrokesLayer.setPageSize(pageWidthPt, heightPt)
+        applyViewportTransformOnFrame(viewportTransform.withPageHeight(heightPt))
     }
 
     fun setPageBitmap(bitmap: Bitmap?, widthPt: Float, heightPt: Float) {
@@ -492,6 +526,7 @@ class PdfInkPageView(
         postInvalidateOnAnimation()
         removeCallbacks(requestDetailTile)
         postDelayed(requestDetailTile, DETAIL_SETTLE_MS)
+        onViewportChanged?.invoke(transform)
     }
 
     private fun emitDetailRequest() {
@@ -542,11 +577,7 @@ class PdfInkPageView(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0) {
-            val next = viewportTransform.copy(
-                viewportWidthPx = w.toFloat(),
-                viewportHeightPx = h.toFloat(),
-            ).panBy(0f, 0f)
-            applyViewportTransformOnFrame(next)
+            applyViewportTransformOnFrame(viewportTransform.resizedTo(w.toFloat(), h.toFloat()))
         }
     }
 
@@ -682,7 +713,8 @@ class PdfInkPageView(
         if (pendingAdded.isNotEmpty()) postDelayed(flushPendingEditsRunnable, PENDING_FLUSH_MS)
     }
 
-    private fun flushPendingEdits() {
+    /** Reports strokes that still wait for a pause in writing. Call before the view goes away. */
+    fun flushPendingEdits() {
         removeCallbacks(flushPendingEditsRunnable)
         if (pendingAdded.isEmpty()) return
         val added = pendingAdded.toList()
@@ -837,7 +869,9 @@ class PdfInkPageView(
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             val contact = viewportTransform.viewToPdfPoint(event.getX(actionIndex), event.getY(actionIndex))
             if (!PdfRect(0f, 0f, pageWidthPt, pageHeightPt).contains(contact)) return
-            gestureTool = if (toolKind == ToolKind.ERASER) DrawingTool.ERASER else activeStrokeStyle.tool
+            val tool = if (toolKind == ToolKind.ERASER) DrawingTool.ERASER else activeStrokeStyle.tool
+            if (paper != null && !tool.worksOnPaper) return
+            gestureTool = tool
         }
         val effectiveTool = gestureTool ?: return
         val pointerId = event.getPointerId(actionIndex)
@@ -1230,7 +1264,7 @@ class PdfInkPageView(
     /** Finger taps never draw, but they edit text boxes and peek below masking tape. */
     private fun handleTap(pt: PdfPoint) {
         onTapeAnswerRequested?.invoke(null)
-        if (activeStrokeStyle.tool == DrawingTool.TEXT_BOX) {
+        if (activeStrokeStyle.tool == DrawingTool.TEXT_BOX && paper == null) {
             onTextBoxTapped?.invoke(textBoxLayer.hitTest(pt), pt)
         } else if (!toggleMaskAt(pt) && (selectedTextRects.isNotEmpty() || selectedStrokeIds.isNotEmpty())) {
             onTextSelected?.invoke(null)
@@ -1302,7 +1336,7 @@ class PdfInkPageView(
 
     private fun handleFingerTouch(event: MotionEvent, packet: PointerPacket, canceledLift: Boolean): Boolean {
         // Disallow pager swipe during multi-touch (pinch-zoom / multi-finger tap) or zoomed pan.
-        if (event.pointerCount >= 2 || viewportTransform.isZoomed) {
+        if (event.pointerCount >= 2 || viewportTransform.canPan) {
             parent?.requestDisallowInterceptTouchEvent(true)
         } else if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             parent?.requestDisallowInterceptTouchEvent(false)
@@ -1380,7 +1414,7 @@ class PdfInkPageView(
         if (count == 0) return
         val x = sumX / count
         val y = sumY / count
-        if (event.actionMasked == MotionEvent.ACTION_MOVE && isFingerCentroidValid && viewportTransform.isZoomed) {
+        if (event.actionMasked == MotionEvent.ACTION_MOVE && isFingerCentroidValid && viewportTransform.canPan) {
             val updated = viewportTransform.panBy(x - lastFingerCentroidX, y - lastFingerCentroidY)
             if (updated != viewportTransform) {
                 applyViewportTransformOnFrame(updated)
@@ -1567,6 +1601,13 @@ class PdfInkPageView(
         )
     }
 }
+
+/** False for tools that act on printed content and therefore do nothing on a sticky note. */
+val DrawingTool.worksOnPaper: Boolean
+    get() = when (this) {
+        DrawingTool.EXCERPT_SELECT, DrawingTool.TEXT_SELECT, DrawingTool.TEXT_BOX, DrawingTool.MASK -> false
+        else -> true
+    }
 
 /** Region of the page that needs a sharper bitmap at [scalePxPerPt] after zooming. */
 /** A tape with a known answer was tapped; [anchorPx] is the tape in the page view's pixels. */

@@ -13,6 +13,9 @@ import android.view.View
 import com.flexnote.core.domain.model.PageTone
 import com.flexnote.core.domain.model.PdfRect
 
+/** Ruled note paper, drawn instead of a PDF page. */
+data class PaperStyle(val fillArgb: Int, val lineArgb: Int, val lineSpacingPt: Float = 24f)
+
 /**
  * Layer 1 of the 120Hz page stack: renders the cached PDF bitmap (in canonical PDF points)
  * transformed through the frame-locked [pdfToViewMatrix]. Also renders the temporary pulsing
@@ -52,6 +55,11 @@ class PdfBitmapLayerView(context: Context) : View(context) {
         strokeWidth = 4f
     }
 
+    private var paper: PaperStyle? = null
+    private val paperFillPaint = Paint().apply { style = Paint.Style.FILL }
+    private val paperLinePaint = Paint().apply { strokeWidth = 2f }
+    private val linePoints = FloatArray(4)
+
     private val tempRect = RectF()
     private var tone = PageTone.NONE
 
@@ -67,6 +75,17 @@ class PdfBitmapLayerView(context: Context) : View(context) {
         bitmapPaint.colorFilter = matrix?.let { ColorMatrixColorFilter(ColorMatrix(it)) }
         paperShadowPaint.color = tone.paper(Color.WHITE)
         paperBorderPaint.color = tone.paper(PAPER_BORDER)
+        invalidate()
+    }
+
+    /** Shows note paper in its own colours; null shows the PDF page again. */
+    fun setPaper(style: PaperStyle?) {
+        if (paper == style) return
+        paper = style
+        if (style != null) {
+            paperFillPaint.color = style.fillArgb
+            paperLinePaint.color = style.lineArgb
+        }
         invalidate()
     }
 
@@ -102,6 +121,10 @@ class PdfBitmapLayerView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        paper?.let {
+            drawPaper(canvas, it)
+            return
+        }
 
         tempRect.set(0f, 0f, pageWidthPt, pageHeightPt)
         pdfToViewMatrix.mapRect(tempRect)
@@ -136,6 +159,23 @@ class PdfBitmapLayerView(context: Context) : View(context) {
             highlightStrokePaint.alpha = (highlightAlpha * 235f).toInt()
             canvas.drawRoundRect(tempRect, 8f, 8f, highlightFillPaint)
             canvas.drawRoundRect(tempRect, 8f, 8f, highlightStrokePaint)
+        }
+    }
+
+    private fun drawPaper(canvas: Canvas, style: PaperStyle) {
+        tempRect.set(0f, 0f, pageWidthPt, pageHeightPt)
+        pdfToViewMatrix.mapRect(tempRect)
+        canvas.drawRect(tempRect, paperFillPaint)
+        var y = style.lineSpacingPt
+        while (y < pageHeightPt) {
+            linePoints[0] = 0f
+            linePoints[1] = y
+            linePoints[2] = pageWidthPt
+            linePoints[3] = y
+            pdfToViewMatrix.mapPoints(linePoints)
+            if (linePoints[1] > height) break
+            if (linePoints[1] >= 0f) canvas.drawLine(linePoints[0], linePoints[1], linePoints[2], linePoints[3], paperLinePaint)
+            y += style.lineSpacingPt
         }
     }
 }

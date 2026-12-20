@@ -215,25 +215,11 @@ class PdfInkPageViewInputRobolectricTest {
         return overlay.javaClass.getDeclaredField("nibPreview").apply { isAccessible = true }.get(overlay)
     }
 
-    private class P(val id: Int, val x: Float, val y: Float, val tool: Int)
-
-    private fun finger(id: Int, x: Float, y: Float) = P(id, x, y, MotionEvent.TOOL_TYPE_FINGER)
-    private fun pen(id: Int, x: Float, y: Float) = P(id, x, y, MotionEvent.TOOL_TYPE_STYLUS)
+    private fun finger(id: Int, x: Float, y: Float) = fingerAt(id, x, y)
+    private fun pen(id: Int, x: Float, y: Float) = penAt(id, x, y)
     private fun pointerAction(action: Int, index: Int) = action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
 
-    private fun send(timeMs: Long, action: Int, vararg pointers: P) {
-        val base = 10_000L
-        val props = pointers.map { p -> MotionEvent.PointerProperties().apply { id = p.id; toolType = p.tool } }
-        val coords = pointers.map { p ->
-            MotionEvent.PointerCoords().apply { x = p.x; y = p.y; pressure = 0.5f; size = 0.01f }
-        }
-        val event = MotionEvent.obtain(
-            base, base + timeMs, action, pointers.size, props.toTypedArray(), coords.toTypedArray(),
-            0, 0, 1f, 1f, 0, 0, 0, 0,
-        )
-        view.onTouchEvent(event)
-        event.recycle()
-    }
+    private fun send(timeMs: Long, action: Int, vararg pointers: TestPointer) = view.sendTouch(timeMs, action, *pointers)
 
     private fun stroke(id: String, y: Float): VectorStrokeRecord {
         val samples = listOf(StrokeSample(50f, y, elapsedMillis = 0L), StrokeSample(200f, y, elapsedMillis = 10L))
