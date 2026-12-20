@@ -16,6 +16,7 @@ import com.flexnote.core.domain.model.NoteBlock
 import com.flexnote.core.domain.model.OutlineEntry
 import com.flexnote.core.domain.model.PdfPageMetrics
 import com.flexnote.core.domain.model.PdfRect
+import com.flexnote.core.domain.model.StickyNote
 import com.flexnote.core.domain.model.StrokeStyle
 import com.flexnote.core.domain.model.TextBoxRecord
 import com.flexnote.core.domain.model.VectorStrokeRecord
@@ -37,6 +38,20 @@ data class PageFocusRequest(
 data class ActiveTextSelection(val pageIndex: Int, val selection: TextSelection)
 
 data class ActiveLassoSelection(val pageIndex: Int, val strokeIds: Set<String>)
+
+/** An area framed with Clip, waiting for the choice between a card and a sticky note. */
+data class PendingClip(val pageIndex: Int, val rectPt: PdfRect)
+
+/** The sticky note on screen; see [StickyNoteSession]. */
+data class OpenSticky(
+    val note: StickyNote,
+    val strokes: List<VectorStrokeRecord> = emptyList(),
+    val undoRedoState: UndoRedoState = UndoRedoState(),
+    val lassoStrokeIds: Set<String> = emptySet(),
+    val isStylusEngaged: Boolean = false,
+    /** Null until the window has been placed beside its part. */
+    val bounds: FloatingWindowFractions? = null,
+)
 
 data class TextBoxDraft(val record: TextBoxRecord, val isNew: Boolean)
 
@@ -85,6 +100,7 @@ data class DocumentPaneState(
     val pageFocusRequest: PageFocusRequest? = null,
     val textSelection: ActiveTextSelection? = null,
     val lassoSelection: ActiveLassoSelection? = null,
+    val pendingClip: PendingClip? = null,
     val textBoxDraft: TextBoxDraft? = null,
     val sidePanel: SidePanelTab? = null,
     /** The panel was opened for typing: its field takes the focus once, then this is cleared. */
@@ -101,7 +117,7 @@ data class DocumentPaneState(
     /** Study-tapes mode: the floating step-through control is shown. */
     val isTapeStudyActive: Boolean = false,
 ) {
-    val hasSelection: Boolean get() = textSelection != null || lassoSelection != null
+    val hasSelection: Boolean get() = textSelection != null || lassoSelection != null || pendingClip != null
 }
 
 /**
@@ -117,6 +133,13 @@ data class WorkspaceUiState(
     /** The note document opened beside it. */
     val notes: DocumentPaneState = DocumentPaneState(),
     val lastTouchedPane: PaneId = PaneId.MAIN,
+    /** Sticky notes of the document being read, in reading order. */
+    val stickyNotes: List<StickyNote> = emptyList(),
+    val openSticky: OpenSticky? = null,
+    /** The open sticky note was touched last, so undo and redo belong to it. */
+    val isStickyFocused: Boolean = false,
+    val stickyWidthDp: Float = 400f,
+    val stickyHeightDp: Float = 480f,
     val activeTool: DrawingTool = DrawingTool.PEN,
     /** Never empty. */
     val pens: List<PenPreset> = PenPreset.starterSet(),
@@ -191,14 +214,16 @@ data class WorkspaceUiState(
 
     fun pane(id: PaneId): DocumentPaneState = if (id == PaneId.NOTES) notes else main
 
-    /** The pen is in use in either pane; a resting hand must not turn pages meanwhile. */
-    val isStylusEngaged: Boolean get() = main.isStylusEngaged || notes.isStylusEngaged
+    /** The pen is in use in a pane or the sticky note; a resting hand must not turn pages meanwhile. */
+    val isStylusEngaged: Boolean
+        get() = main.isStylusEngaged || notes.isStylusEngaged || openSticky?.isStylusEngaged == true
 
     // The shared toolbar shows the document being read and the state of the focused pane.
     val activeDocument: DocumentRecord? get() = main.document
     val currentPageIndex: Int get() = focused.currentPageIndex
     val bookmarkedPages: List<Int> get() = focused.bookmarkedPages
-    val undoRedoState: UndoRedoState get() = focused.undoRedoState
+    val undoRedoState: UndoRedoState
+        get() = openSticky?.takeIf { isStickyFocused }?.undoRedoState ?: focused.undoRedoState
     val search: SearchState? get() = focused.search
     val sidePanel: SidePanelTab? get() = focused.sidePanel
 
@@ -232,6 +257,8 @@ data class WorkspaceUiState(
         const val HIGHLIGHTER_OPACITY = 0.38f
         const val MASK_SIZE_PT = 20f
         const val MASK_COLOR_ARGB = 0xFFF2B8A0.toInt()
+        const val STICKY_MIN_WIDTH_DP = 280f
+        const val STICKY_MIN_HEIGHT_DP = 320f
     }
 }
 

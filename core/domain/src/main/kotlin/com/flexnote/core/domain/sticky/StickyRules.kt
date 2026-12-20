@@ -2,6 +2,8 @@ package com.flexnote.core.domain.sticky
 
 import com.flexnote.core.domain.layout.FloatRect
 import com.flexnote.core.domain.layout.FloatingWindowBounds
+import com.flexnote.core.domain.model.PdfRect
+import com.flexnote.core.domain.text.PdfWord
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -17,6 +19,12 @@ object StickyTitle {
             .firstOrNull { it.isNotEmpty() }
             ?.take(MAX_LENGTH)?.trimEnd()
             ?: "Sticky · p. ${pageIndex + 1}"
+
+    /** The printed words whose centre lies in [part], one line of text per printed line. */
+    fun partText(words: List<PdfWord>, part: PdfRect): String =
+        words.filter { part.contains(it.rectPt.center) }
+            .groupBy { it.lineIndex }.values
+            .joinToString("\n") { line -> line.joinToString(" ") { it.text } }
 }
 
 /** Size of the paper, in points. The width never changes, so ink never has to be reflowed. */

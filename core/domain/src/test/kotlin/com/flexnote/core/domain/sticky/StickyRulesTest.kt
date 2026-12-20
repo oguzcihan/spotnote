@@ -1,6 +1,8 @@
 package com.flexnote.core.domain.sticky
 
 import com.flexnote.core.domain.layout.FloatRect
+import com.flexnote.core.domain.model.PdfRect
+import com.flexnote.core.domain.text.PdfWord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,6 +18,14 @@ class StickyRulesTest {
     @Test
     fun partWithoutTextIsNamedAfterItsPage() {
         for (text in listOf(null, "", " \n\t ")) assertEquals("Sticky · p. 24", StickyTitle.from(text, 23))
+    }
+
+    @Test
+    fun partTextHoldsTheWordsInsideLineByLine() {
+        fun word(text: String, x: Float, line: Int) = PdfWord(text, PdfRect(x, line * 20f, x + 30f, line * 20f + 10f), line)
+        val words = listOf(word("Part", 10f, 1), word("2", 50f, 1), word("aside", 400f, 1), word("Answer", 10f, 2), word("below", 10f, 9))
+        assertEquals("Part 2\nAnswer", StickyTitle.partText(words, PdfRect(0f, 15f, 200f, 60f)))
+        assertEquals("", StickyTitle.partText(emptyList(), PdfRect(0f, 0f, 200f, 60f)))
     }
 
     @Test

@@ -40,16 +40,25 @@ import com.flexnote.core.domain.model.ExcerptBacklink
 import com.flexnote.core.domain.model.NoteBlock
 import com.flexnote.core.domain.model.PageTemplate
 import com.flexnote.core.domain.model.PdfRect
+import com.flexnote.core.domain.model.StickyNote
+import com.flexnote.core.domain.sticky.StickyTitle
 import com.flexnote.core.pdf.SamplePdfGenerator
 import com.flexnote.ui.ink.AnnotationPainter
+import com.flexnote.ui.reader.worksOnPaper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -109,6 +118,11 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
         update = { change -> _uiState.update { it.copy(notes = change(it.notes)) } },
     )
 
+    /** The sticky note open on the document being read. */
+    val stickies = StickyNoteSession(sessionHost, state = { _uiState.value }, update = { change -> _uiState.update(change) })
+
+    private var openStickyJob: Job? = null
+
     fun session(pane: PaneId): DocumentSession = if (pane == PaneId.NOTES) notes else main
 
     private val focusedSession: DocumentSession get() = session(_uiState.value.focusedPane)
@@ -142,10 +156,21 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { it.copy(noteBlocks = blocks) }
             }
         }
+        viewModelScope.launch { observeStickyNotes() }
         viewModelScope.launch {
             restoreSession()
             RestoreApplier.consumeResult(app)?.let(::showStatus)
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun observeStickyNotes() {
+        _uiState.map { it.main.document?.documentId }.distinctUntilChanged()
+            .flatMapLatest { id ->
+                // Empty first: the notes of the previous document must not show on this one.
+                if (id == null) flowOf(emptyList()) else app.stickyNoteRepository.observe(id).onStart { emit(emptyList()) }
+            }
+            .collect { list -> _uiState.update { it.copy(stickyNotes = list) } }
     }
 
     private suspend fun restoreSession() {
@@ -170,6 +195,8 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
                 splitSide = prefs.splitSide,
                 notesPresentation = prefs.notesPresentation,
                 floatingWindow = prefs.floatingWindow,
+                stickyWidthDp = prefs.stickyWidthDp,
+                stickyHeightDp = prefs.stickyHeightDp,
                 notesMode = if (prefs.isNoteDocumentShown) NotesMode.DOCUMENT else NotesMode.CARDS,
             )
         }
@@ -226,6 +253,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     fun addNotebookPage(pane: PaneId) = openDocumentAsync("Could not add page") { session(pane).addNotebookPage() }
 
     fun openLibrary() {
+        closeSticky()
         main.onPaneHidden()
         notes.onPaneHidden()
         _uiState.update { it.copy(isLibraryOpen = true, isFullscreen = false, isChoosingNoteDocument = false) }
@@ -238,6 +266,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { it.copy(openTabIds = remaining) }
         savePreferences()
         if (state.activeDocument?.documentId != documentId) return
+        closeSticky()
         val next = remaining.getOrNull(index.coerceAtMost(remaining.lastIndex))
         if (next != null) {
             openDocument(next)
@@ -275,6 +304,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteDocument(documentId: String) {
         val record = _uiState.value.documents.firstOrNull { it.documentId == documentId } ?: return
         val wasInLibrary = _uiState.value.isLibraryOpen
+        stickies.onDocumentDeleted(documentId)
         closeTab(documentId)
         if (notes.document?.documentId == documentId) notes.close()
         if (wasInLibrary) _uiState.update { it.copy(isLibraryOpen = true) }
@@ -312,10 +342,13 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private suspend fun openInMainPane(uri: Uri, displayName: String, isNotebook: Boolean = false) {
+        closeSticky()
         val docId = app.resolveDocumentId(uri)
         if (notes.document?.documentId == docId) notes.close()
         try {
             main.open(uri, displayName, isNotebook)
+            // A note of the previous document may have been opened while this one was loading.
+            if (_uiState.value.openSticky?.note?.documentId != docId) closeSticky()
             _uiState.update {
                 it.copy(
                     isLibraryOpen = false,
@@ -404,14 +437,18 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** Called on every touch, so undo, bookmark and search follow the pane in use. */
     fun focusPane(pane: PaneId) {
-        _uiState.update { if (it.lastTouchedPane == pane) it else it.copy(lastTouchedPane = pane) }
+        _uiState.update {
+            if (it.lastTouchedPane == pane && !it.isStickyFocused) it else it.copy(lastTouchedPane = pane, isStickyFocused = false)
+        }
     }
 
     // --- Actions on the pane touched last ---
 
-    fun undo() = focusedSession.undo()
+    private val isStickyInUse: Boolean get() = _uiState.value.run { isStickyFocused && openSticky != null }
 
-    fun redo() = focusedSession.redo()
+    fun undo() = if (isStickyInUse) stickies.undo() else focusedSession.undo()
+
+    fun redo() = if (isStickyInUse) stickies.redo() else focusedSession.redo()
 
     fun toggleBookmark() = focusedSession.toggleBookmark()
 
@@ -439,6 +476,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     fun clearSelections() {
         main.clearSelections()
         notes.clearSelections()
+        stickies.onLassoSelected(emptySet())
     }
 
     fun setFullscreen(enabled: Boolean) {
@@ -624,6 +662,8 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
                         notesPresentation = s.notesPresentation,
                         floatingWindow = s.floatingWindow,
                         isNoteDocumentShown = s.notesMode == NotesMode.DOCUMENT,
+                        stickyWidthDp = s.stickyWidthDp,
+                        stickyHeightDp = s.stickyHeightDp,
                     ),
                 )
             }
@@ -652,13 +692,103 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     fun sendSelectionToNotes(pane: PaneId) {
         val source = _uiState.value.pane(pane)
         val active = source.textSelection ?: return
-        val rects = active.selection.lineRects
-        val bounds = PdfRect(
-            rects.minOf { it.leftPt }, rects.minOf { it.topPt }, rects.maxOf { it.rightPt }, rects.maxOf { it.bottomPt },
-        )
         clearSelections()
         revealCards()
-        addNoteBlock(active.selection.text, active.pageIndex, bounds, doc = source.document)
+        addNoteBlock(active.selection.text, active.pageIndex, boundsOf(active.selection.lineRects), doc = source.document)
+    }
+
+    private fun boundsOf(rects: List<PdfRect>) = PdfRect(
+        rects.minOf { it.leftPt }, rects.minOf { it.topPt }, rects.maxOf { it.rightPt }, rects.maxOf { it.bottomPt },
+    )
+
+    // --- Sticky notes ---
+
+    /** An area framed with Clip. Beside the document being read it can also become a sticky note. */
+    fun onClipFramed(pane: PaneId, pageIndex: Int, rectPt: PdfRect) {
+        if (pane == PaneId.MAIN) main.onClipFramed(pageIndex, rectPt) else captureExcerpt(pane, pageIndex, rectPt)
+    }
+
+    fun dismissClip() = main.clearSelections()
+
+    fun clipToCards() {
+        val clip = _uiState.value.main.pendingClip ?: return
+        dismissClip()
+        captureExcerpt(PaneId.MAIN, clip.pageIndex, clip.rectPt)
+    }
+
+    /** Opens at once under the name of the page; the printed text names the note when it has been read. */
+    fun clipToSticky() {
+        val clip = _uiState.value.main.pendingClip ?: return
+        val doc = main.document ?: return
+        createSticky(doc, clip.pageIndex, clip.rectPt, partText = null)
+        val stickyId = _uiState.value.openSticky?.note?.stickyId ?: return
+        viewModelScope.launch {
+            val words = try {
+                app.pdfTextIndex.pageWords(doc.documentId, clip.pageIndex) { openSource(doc) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            stickies.suggestTitle(stickyId, StickyTitle.partText(words, clip.rectPt))
+        }
+    }
+
+    fun selectionToSticky() {
+        val active = _uiState.value.main.textSelection ?: return
+        val doc = main.document ?: return
+        createSticky(doc, active.pageIndex, boundsOf(active.selection.lineRects), active.selection.text)
+    }
+
+    private fun createSticky(doc: DocumentRecord, pageIndex: Int, partRect: PdfRect, partText: String?) {
+        openStickyJob?.cancel()
+        clearSelections()
+        stickies.create(doc.documentId, pageIndex, partRect, partText)
+        takePenForSticky()
+    }
+
+    /** The note is for writing: a tool that only works on printed pages gives way to the pen. */
+    private fun takePenForSticky() {
+        if (!_uiState.value.activeTool.worksOnPaper) setActiveTool(DrawingTool.PEN)
+    }
+
+    fun openSticky(stickyId: String, goToPart: Boolean) {
+        openStickyJob?.cancel()
+        if (goToPart) _uiState.value.stickyNotes.firstOrNull { it.stickyId == stickyId }?.let(::goToPartOf)
+        if (_uiState.value.openSticky?.note?.stickyId == stickyId) {
+            focusSticky()
+            return
+        }
+        openStickyJob = viewModelScope.launch {
+            stickies.open(stickyId)
+            if (_uiState.value.openSticky?.note?.stickyId == stickyId) takePenForSticky()
+        }
+    }
+
+    fun closeSticky() {
+        openStickyJob?.cancel()
+        stickies.close()
+    }
+
+    /** Called on every touch of the note, like [focusPane] for the panes. */
+    fun focusSticky() {
+        _uiState.update { if (it.isStickyFocused || it.openSticky == null) it else it.copy(isStickyFocused = true) }
+    }
+
+    fun goToStickyPart() {
+        _uiState.value.openSticky?.let { goToPartOf(it.note) }
+    }
+
+    private fun goToPartOf(note: StickyNote) = main.jumpToPage(note.pageIndex, note.partRect, zoomToRect = false)
+
+    fun setStickySize(widthDp: Float, heightDp: Float) {
+        _uiState.update {
+            it.copy(
+                stickyWidthDp = widthDp.coerceAtLeast(WorkspaceUiState.STICKY_MIN_WIDTH_DP),
+                stickyHeightDp = heightDp.coerceAtLeast(WorkspaceUiState.STICKY_MIN_HEIGHT_DP),
+            )
+        }
+        savePreferences()
     }
 
     /** Opens the cards for a new clip, but never replaces a note document that is being written in. */
@@ -891,6 +1021,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     fun backupLibrary(destination: Uri) {
         if (_uiState.value.backupProgress != null) return
         setBackupProgress("Backing up…")
+        stickies.flushInk()
         viewModelScope.launch {
             try {
                 writeMutex.withLock { }
@@ -968,6 +1099,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     fun confirmRestore() {
         val archive = importedArchive ?: return
         if (_uiState.value.backupProgress != null) return
+        closeSticky()
         _uiState.update { it.copy(pendingRestore = null, backupProgress = "Saving a safety copy…") }
         viewModelScope.launch {
             try {

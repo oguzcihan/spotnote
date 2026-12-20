@@ -54,6 +54,9 @@ data class ToolPreferences(
     val floatingWindow: FloatingWindowFractions = FloatingWindowFractions(),
     /** Colours last used for ink, newest first. */
     val recentColors: List<Int> = emptyList(),
+    /** Last size of a sticky note window. */
+    val stickyWidthDp: Float = 400f,
+    val stickyHeightDp: Float = 480f,
 )
 
 class ToolPreferencesRepository(private val context: Context) {
@@ -128,6 +131,8 @@ class ToolPreferencesRepository(private val context: Context) {
             isNoteDocumentShown = prefs[NOTE_DOCUMENT_SHOWN] ?: fallback.isNoteDocumentShown,
             recentColors = RecentColors.decode(prefs[RECENT_COLORS]),
             notesPresentation = enumOf(prefs[NOTES_PRESENTATION], fallback.notesPresentation),
+            stickyWidthDp = prefs[STICKY_WIDTH] ?: fallback.stickyWidthDp,
+            stickyHeightDp = prefs[STICKY_HEIGHT] ?: fallback.stickyHeightDp,
             floatingWindow = FloatingWindowBounds.sanitize(
                 FloatingWindowFractions(
                     left = prefs[FLOAT_LEFT] ?: fallback.floatingWindow.left,
@@ -166,6 +171,8 @@ class ToolPreferencesRepository(private val context: Context) {
             prefs[FLOAT_TOP] = value.floatingWindow.top
             prefs[FLOAT_WIDTH] = value.floatingWindow.width
             prefs[FLOAT_HEIGHT] = value.floatingWindow.height
+            prefs[STICKY_WIDTH] = value.stickyWidthDp
+            prefs[STICKY_HEIGHT] = value.stickyHeightDp
         } }
     }
 
@@ -189,6 +196,8 @@ class ToolPreferencesRepository(private val context: Context) {
         val FLOAT_TOP = floatPreferencesKey("notes_float_top")
         val FLOAT_WIDTH = floatPreferencesKey("notes_float_width")
         val FLOAT_HEIGHT = floatPreferencesKey("notes_float_height")
+        val STICKY_WIDTH = floatPreferencesKey("sticky_width_dp")
+        val STICKY_HEIGHT = floatPreferencesKey("sticky_height_dp")
         val VIEW_SCROLL_AXIS = stringPreferencesKey("view_scroll_axis")
         val VIEW_PAGE_LAYOUT = stringPreferencesKey("view_page_layout")
         val VIEW_COVER_ALONE = booleanPreferencesKey("view_cover_alone")

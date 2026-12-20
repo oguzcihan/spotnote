@@ -158,7 +158,10 @@ class DocumentSession(
     /** The page views are gone: forget their gestures and free bitmaps that can be rendered again. */
     fun onPaneHidden() {
         update {
-            it.copy(textSelection = null, lassoSelection = null, isStylusEngaged = false, isCurrentPageZoomed = false)
+            it.copy(
+                textSelection = null, lassoSelection = null, pendingClip = null,
+                isStylusEngaged = false, isCurrentPageZoomed = false,
+            )
         }
         engine.trimMemory(aggressive = true)
     }
@@ -447,7 +450,12 @@ class DocumentSession(
     }
 
     fun clearSelections() {
-        update { if (it.hasSelection) it.copy(textSelection = null, lassoSelection = null) else it }
+        update { if (it.hasSelection) it.copy(textSelection = null, lassoSelection = null, pendingClip = null) else it }
+    }
+
+    /** Holds the framed area until the user picks what to make of it. */
+    fun onClipFramed(pageIndex: Int, rectPt: PdfRect) {
+        update { it.copy(pendingClip = PendingClip(pageIndex, rectPt)) }
     }
 
     /** Marks up the selected lines with ordinary ink, so undo, erasing and export just work. */
