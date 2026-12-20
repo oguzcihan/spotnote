@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** Room schema version; the backup manifest records it to refuse archives from newer builds. */
-const val FLEXNOTE_SCHEMA_VERSION = 5
+const val FLEXNOTE_SCHEMA_VERSION = 6
 
 @Database(
     entities = [
@@ -84,6 +84,14 @@ abstract class FlexNoteDatabase : RoomDatabase() {
             }
         }
 
+        /** Lets the marker of a sticky note be moved on its page. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sticky_notes ADD COLUMN markerXPt REAL")
+                db.execSQL("ALTER TABLE sticky_notes ADD COLUMN markerYPt REAL")
+            }
+        }
+
         @Volatile
         private var instance: FlexNoteDatabase? = null
 
@@ -93,7 +101,7 @@ abstract class FlexNoteDatabase : RoomDatabase() {
                     context.applicationContext,
                     FlexNoteDatabase::class.java,
                     DATABASE_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
             }
         }
     }

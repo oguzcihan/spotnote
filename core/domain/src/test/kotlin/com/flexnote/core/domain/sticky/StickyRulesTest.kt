@@ -1,5 +1,7 @@
 package com.flexnote.core.domain.sticky
 
+import com.flexnote.core.domain.model.StickyNote
+import com.flexnote.core.domain.model.PdfPoint
 import com.flexnote.core.domain.layout.FloatRect
 import com.flexnote.core.domain.model.PdfRect
 import com.flexnote.core.domain.text.PdfWord
@@ -71,5 +73,21 @@ class StickyRulesTest {
             sizePx = 30f,
         )
         assertEquals(listOf(MarkerSpot("a", 10f, 10f), MarkerSpot("b", 12f, 40f), MarkerSpot("c", 300f, 10f)), out)
+    }
+
+    @Test
+    fun markerSitsOnThePartUntilItIsMoved() {
+        val note = StickyNote("n", "d", 0, PdfRect(10f, 20f, 110f, 90f), "Part", createdAtEpochMs = 1L)
+        assertEquals(PdfPoint(110f, 20f), note.markerPoint)
+        assertEquals(PdfPoint(5f, 6f), note.copy(markerAt = PdfPoint(5f, 6f)).markerPoint)
+    }
+
+    @Test
+    fun movedMarkerStaysOnThePage() {
+        assertEquals(PdfPoint(200f, 300f), StickyMarkers.insidePage(PdfPoint(200f, 300f), 595f, 842f))
+        assertEquals(PdfPoint(10f, 832f), StickyMarkers.insidePage(PdfPoint(-80f, 2000f), 595f, 842f))
+        assertEquals(PdfPoint(585f, 10f), StickyMarkers.insidePage(PdfPoint(700f, -1f), 595f, 842f))
+        // A page smaller than a marker.
+        assertEquals(PdfPoint(6f, 4f), StickyMarkers.insidePage(PdfPoint(50f, 50f), 12f, 8f))
     }
 }

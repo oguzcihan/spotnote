@@ -70,6 +70,9 @@ data class StickyNoteEntity(
     val color: String,
     val paperHeightPt: Float,
     val createdAtEpochMs: Long,
+    /** Centre of the moved page marker; null while it sits on the part. */
+    val markerXPt: Float? = null,
+    val markerYPt: Float? = null,
 )
 
 /**

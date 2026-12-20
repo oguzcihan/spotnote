@@ -34,6 +34,7 @@ class PdfBoxVectorFlattener(private val context: Context) {
         outputPdfStream: OutputStream,
         strokes: List<VectorStrokeRecord>,
         textBoxes: List<TextBoxRecord> = emptyList(),
+        stickies: List<StickySheet> = emptyList(),
     ): Int = withContext(Dispatchers.IO) {
         PdfBoxInitializer.ensureInitialized(context)
 
@@ -51,13 +52,16 @@ class PdfBoxVectorFlattener(private val context: Context) {
                 appendStrokesToPage(document, page, pageStrokes)
                 flattenedStrokeCount += pageStrokes.size
             }
+            val font by lazy { loadUnicodeFont(document) }
             if (textBoxes.isNotEmpty()) {
-                val font = loadUnicodeFont(document)
                 for ((pageIndex, boxes) in textBoxes.groupBy { it.pageIndex }) {
                     if (pageIndex !in 0 until document.numberOfPages) continue
                     appendTextBoxesToPage(document, document.getPage(pageIndex), boxes, font)
                 }
             }
+            val written = stickies.map { sheet -> sheet.copy(strokes = sheet.strokes.filter { it.style.tool != DrawingTool.MASK }) }
+                .filter { it.strokes.isNotEmpty() && it.note.pageIndex in 0 until document.numberOfPages }
+            if (written.isNotEmpty()) StickySheetWriter(document, font, ::drawStrokes).append(written)
             document.save(outputPdfStream)
         }
         flattenedStrokeCount
@@ -115,92 +119,98 @@ class PdfBoxVectorFlattener(private val context: Context) {
             true,
             true, // Reset pre-existing CTM/graphics state so third-party PDFs never skew ink.
         ).use { cs ->
-            for (stroke in strokes) {
-                val samples = stroke.samples
-                if (samples.isEmpty()) continue
-
-                cs.saveGraphicsState()
-
-                val alphaFromColor = Color.alpha(stroke.style.colorArgb) / 255f
-                val effectiveAlpha = (stroke.style.opacity * alphaFromColor).coerceIn(0.05f, 1.0f)
-                val gs = PDExtendedGraphicsState().apply {
-                    strokingAlphaConstant = effectiveAlpha
-                    nonStrokingAlphaConstant = effectiveAlpha
-                    blendMode = if (stroke.style.tool == DrawingTool.HIGHLIGHTER) {
-                        BlendMode.MULTIPLY
-                    } else {
-                        BlendMode.NORMAL
-                    }
-                }
-                cs.setGraphicsStateParameters(gs)
-
-                val red = Color.red(stroke.style.colorArgb) / 255f
-                val green = Color.green(stroke.style.colorArgb) / 255f
-                val blue = Color.blue(stroke.style.colorArgb) / 255f
-                cs.setStrokingColor(red, green, blue)
-                cs.setLineCapStyle(1) // Round cap
-                cs.setLineJoinStyle(1) // Round join
-
-                val avgPressure = if (stroke.style.tool == DrawingTool.PEN) {
-                    samples.map { it.pressure.coerceIn(0.2f, 1.0f) }.average().toFloat()
-                } else {
-                    1.0f
-                }
-                val lineWidth = if (stroke.style.tool == DrawingTool.PEN) {
-                    stroke.style.sizePt * (0.65f + 0.55f * avgPressure)
-                } else {
-                    stroke.style.sizePt
-                }
-                cs.setLineWidth(lineWidth.coerceAtLeast(0.5f))
-
-                // A path has a single width, so ink of changing width becomes many round-capped lines.
-                val isDrawn = VariableWidthInk.draw(stroke) { x0, y0, x1, y1, width ->
-                    val from = toPdfUserSpace(x0, y0, cropBox.lowerLeftX, cropBox.lowerLeftY, cropBox.upperRightX, cropBox.upperRightY, rotation)
-                    val to = toPdfUserSpace(x1, y1, cropBox.lowerLeftX, cropBox.lowerLeftY, cropBox.upperRightX, cropBox.upperRightY, rotation)
-                    cs.setLineWidth(width)
-                    cs.moveTo(from.xPt, from.yPt)
-                    cs.lineTo(to.xPt, to.yPt)
-                    cs.stroke()
-                }
-                if (isDrawn) {
-                    // Nothing left to do.
-                } else if (samples.size == 1) {
-                    val p = toPdfUserSpace(samples[0].xPt, samples[0].yPt, cropBox.lowerLeftX, cropBox.lowerLeftY, cropBox.upperRightX, cropBox.upperRightY, rotation)
-                    cs.moveTo(p.xPt, p.yPt)
-                    cs.lineTo(p.xPt + 0.1f, p.yPt)
-                    cs.stroke()
-                } else {
-                    val points = samples.map { s ->
-                        toPdfUserSpace(s.xPt, s.yPt, cropBox.lowerLeftX, cropBox.lowerLeftY, cropBox.upperRightX, cropBox.upperRightY, rotation)
-                    }
-                    cs.moveTo(points[0].xPt, points[0].yPt)
-                    if (points.size == 2) {
-                        cs.lineTo(points[1].xPt, points[1].yPt)
-                    } else {
-                        for (i in 1 until points.lastIndex) {
-                            val curr = points[i]
-                            val next = points[i + 1]
-                            val midX = (curr.xPt + next.xPt) * 0.5f
-                            val midY = (curr.yPt + next.yPt) * 0.5f
-                            // Elevate quadratic Bezier (control = curr, end = mid) to exact cubic Bezier.
-                            val prev = if (i == 1) points[0] else PdfPoint(
-                                (points[i - 1].xPt + curr.xPt) * 0.5f,
-                                (points[i - 1].yPt + curr.yPt) * 0.5f,
-                            )
-                            val c1x = prev.xPt + (2f / 3f) * (curr.xPt - prev.xPt)
-                            val c1y = prev.yPt + (2f / 3f) * (curr.yPt - prev.yPt)
-                            val c2x = midX + (2f / 3f) * (curr.xPt - midX)
-                            val c2y = midY + (2f / 3f) * (curr.yPt - midY)
-                            cs.curveTo(c1x, c1y, c2x, c2y, midX, midY)
-                        }
-                        val last = points.last()
-                        cs.lineTo(last.xPt, last.yPt)
-                    }
-                    cs.stroke()
-                }
-
-                cs.restoreGraphicsState()
+            drawStrokes(cs, strokes) { x, y ->
+                toPdfUserSpace(x, y, cropBox.lowerLeftX, cropBox.lowerLeftY, cropBox.upperRightX, cropBox.upperRightY, rotation)
             }
+        }
+    }
+
+    private fun drawStrokes(cs: PDPageContentStream, strokes: List<VectorStrokeRecord>, toUserSpace: (Float, Float) -> PdfPoint) {
+        for (stroke in strokes) {
+            val samples = stroke.samples
+            if (samples.isEmpty()) continue
+
+            cs.saveGraphicsState()
+
+            val alphaFromColor = Color.alpha(stroke.style.colorArgb) / 255f
+            val effectiveAlpha = (stroke.style.opacity * alphaFromColor).coerceIn(0.05f, 1.0f)
+            val gs = PDExtendedGraphicsState().apply {
+                strokingAlphaConstant = effectiveAlpha
+                nonStrokingAlphaConstant = effectiveAlpha
+                blendMode = if (stroke.style.tool == DrawingTool.HIGHLIGHTER) {
+                    BlendMode.MULTIPLY
+                } else {
+                    BlendMode.NORMAL
+                }
+            }
+            cs.setGraphicsStateParameters(gs)
+
+            val red = Color.red(stroke.style.colorArgb) / 255f
+            val green = Color.green(stroke.style.colorArgb) / 255f
+            val blue = Color.blue(stroke.style.colorArgb) / 255f
+            cs.setStrokingColor(red, green, blue)
+            cs.setLineCapStyle(1) // Round cap
+            cs.setLineJoinStyle(1) // Round join
+
+            val avgPressure = if (stroke.style.tool == DrawingTool.PEN) {
+                samples.map { it.pressure.coerceIn(0.2f, 1.0f) }.average().toFloat()
+            } else {
+                1.0f
+            }
+            val lineWidth = if (stroke.style.tool == DrawingTool.PEN) {
+                stroke.style.sizePt * (0.65f + 0.55f * avgPressure)
+            } else {
+                stroke.style.sizePt
+            }
+            cs.setLineWidth(lineWidth.coerceAtLeast(0.5f))
+
+            // A path has a single width, so ink of changing width becomes many round-capped lines.
+            val isDrawn = VariableWidthInk.draw(stroke) { x0, y0, x1, y1, width ->
+                val from = toUserSpace(x0, y0)
+                val to = toUserSpace(x1, y1)
+                cs.setLineWidth(width)
+                cs.moveTo(from.xPt, from.yPt)
+                cs.lineTo(to.xPt, to.yPt)
+                cs.stroke()
+            }
+            if (isDrawn) {
+                // Nothing left to do.
+            } else if (samples.size == 1) {
+                val p = toUserSpace(samples[0].xPt, samples[0].yPt)
+                cs.moveTo(p.xPt, p.yPt)
+                cs.lineTo(p.xPt + 0.1f, p.yPt)
+                cs.stroke()
+            } else {
+                val points = samples.map { s ->
+                    toUserSpace(s.xPt, s.yPt)
+                }
+                cs.moveTo(points[0].xPt, points[0].yPt)
+                if (points.size == 2) {
+                    cs.lineTo(points[1].xPt, points[1].yPt)
+                } else {
+                    for (i in 1 until points.lastIndex) {
+                        val curr = points[i]
+                        val next = points[i + 1]
+                        val midX = (curr.xPt + next.xPt) * 0.5f
+                        val midY = (curr.yPt + next.yPt) * 0.5f
+                        // Elevate quadratic Bezier (control = curr, end = mid) to exact cubic Bezier.
+                        val prev = if (i == 1) points[0] else PdfPoint(
+                            (points[i - 1].xPt + curr.xPt) * 0.5f,
+                            (points[i - 1].yPt + curr.yPt) * 0.5f,
+                        )
+                        val c1x = prev.xPt + (2f / 3f) * (curr.xPt - prev.xPt)
+                        val c1y = prev.yPt + (2f / 3f) * (curr.yPt - prev.yPt)
+                        val c2x = midX + (2f / 3f) * (curr.xPt - midX)
+                        val c2y = midY + (2f / 3f) * (curr.yPt - midY)
+                        cs.curveTo(c1x, c1y, c2x, c2y, midX, midY)
+                    }
+                    val last = points.last()
+                    cs.lineTo(last.xPt, last.yPt)
+                }
+                cs.stroke()
+            }
+
+            cs.restoreGraphicsState()
         }
     }
 

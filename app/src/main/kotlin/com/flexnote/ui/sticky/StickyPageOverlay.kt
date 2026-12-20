@@ -31,13 +31,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -69,6 +74,8 @@ data class StickyPageModel(val notes: List<StickyNote>, val openNote: StickyNote
 
 class StickyPageCallbacks(
     val onOpen: (stickyId: String) -> Unit,
+    /** The marker was dragged to a new centre, in points of its page. */
+    val onMove: (stickyId: String, centre: PdfPoint) -> Unit,
     /** The pen is in use somewhere, so a finger on the page is most likely the resting hand. */
     val isStylusEngaged: () -> Boolean,
     /** Where the visible part of the open note is, in pixels of the Compose root. */
@@ -158,13 +165,41 @@ private fun PartFrame(rectPt: PdfRect, color: Color, transform: () -> PageViewpo
     )
 }
 
-/** Markers keep their size and sit on the top right corner of their part, while that is in view. */
+/** Markers keep their size and sit on their point of the page, while that is in view. */
 @Composable
 private fun Markers(notes: List<StickyNote>, transform: () -> PageViewportTransform?, callbacks: StickyPageCallbacks) {
     if (notes.isEmpty()) return
+    // The marker being moved and its centre, in view pixels.
+    var held by remember { mutableStateOf<Pair<String, Offset>?>(null) }
+    val centres = remember { HashMap<String, Offset>() }
+    val haptics = LocalHapticFeedback.current
     Layout(
         modifier = Modifier.fillMaxSize(),
-        content = { notes.forEach { note -> key(note.stickyId) { Marker(note, callbacks.isStylusEngaged, onClick = { callbacks.onOpen(note.stickyId) }) } } },
+        content = {
+            notes.forEach { note ->
+                key(note.stickyId) {
+                    val id = note.stickyId
+                    val actions = MarkerActions(
+                        onOpen = { callbacks.onOpen(id) },
+                        onPickUp = {
+                            held = centres[id]?.let { id to it }
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onDrag = { by -> held = held?.let { (heldId, centre) -> heldId to centre + by } },
+                        onDrop = { isMoved ->
+                            val centre = held?.second
+                            held = null
+                            val t = transform()
+                            if (isMoved && centre != null && t != null) {
+                                val point = t.viewToPdfPoint(centre.x, centre.y)
+                                callbacks.onMove(id, StickyMarkers.insidePage(point, t.pageWidthPt, t.pageHeightPt))
+                            }
+                        },
+                    )
+                    Marker(note, callbacks.isStylusEngaged, isHeld = { held?.first == id }, actions)
+                }
+            }
+        },
     ) { measurables, constraints ->
         val placeables = measurables.map { it.measure(Constraints()) }
         val width = constraints.maxWidth.toFloat()
@@ -174,9 +209,10 @@ private fun Markers(notes: List<StickyNote>, transform: () -> PageViewportTransf
             val size = MARKER_SIZE.toPx()
             val indexOf = notes.withIndex().associate { (i, note) -> note.stickyId to i }
             val wanted = notes.mapNotNull { note ->
-                val (x, y) = t.pdfToViewPoint(PdfPoint(note.partRect.rightPt, note.partRect.topPt))
+                if (note.stickyId == held?.first) return@mapNotNull null
+                val (x, y) = t.pdfToViewPoint(note.markerPoint)
                 if (x !in 0f..width || y !in 0f..height) return@mapNotNull null
-                // A part at the edge of the screen still gets a whole marker.
+                // At the edge of the screen there is still a whole marker.
                 MarkerSpot(
                     note.stickyId,
                     (x - size / 2).coerceIn(0f, (width - size).coerceAtLeast(0f)),
@@ -184,45 +220,102 @@ private fun Markers(notes: List<StickyNote>, transform: () -> PageViewportTransf
                 )
             }
             for (spot in StickyMarkers.stack(wanted, size)) {
+                centres[spot.stickyId] = Offset(spot.x + size / 2, spot.y + size / 2)
                 placeables[indexOf.getValue(spot.stickyId)].place(spot.x.roundToInt(), spot.y.roundToInt())
+            }
+            held?.let { (id, centre) ->
+                val index = indexOf[id] ?: return@let
+                placeables[index].place((centre.x - size / 2).roundToInt(), (centre.y - size / 2).roundToInt(), zIndex = 1f)
             }
         }
     }
 }
 
+private class MarkerActions(
+    val onOpen: () -> Unit,
+    val onPickUp: () -> Unit,
+    val onDrag: (by: Offset) -> Unit,
+    val onDrop: (isMoved: Boolean) -> Unit,
+)
+
 /**
- * A tap of the pen, or a short one of a finger while the pen is not in use. Opening a note ends the
- * writing in another one, so a hand resting on a marker must never do it, not even when it lifts.
+ * A tap opens the note, holding and dragging moves its marker. Both need the pen, or a finger while the
+ * pen is not in use. Opening a note ends the writing in another one, so a hand resting on a marker must
+ * never do it, not even when it lifts; and it must not carry the marker along either.
  */
-private suspend fun PointerInputScope.detectDeliberateTap(isStylusEngaged: () -> Boolean, onTap: () -> Unit) = awaitEachGesture {
+private suspend fun PointerInputScope.detectMarkerGestures(
+    isStylusEngaged: () -> Boolean,
+    actions: () -> MarkerActions,
+) = awaitEachGesture {
     val down = awaitFirstDown()
     val isPen = down.type == PointerType.Stylus || down.type == PointerType.Eraser
     val wasEngaged = isStylusEngaged()
-    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-    val isResting = up.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
-    if (!isPen && (isResting || wasEngaged || isStylusEngaged())) return@awaitEachGesture
-    up.consume()
-    onTap()
+    fun isHand() = !isPen && (wasEngaged || isStylusEngaged())
+
+    var up: PointerInputChange? = null
+    val isLongPress = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        up = waitForUpOrCancellation()
+        false
+    } ?: true
+    if (!isLongPress) {
+        val lifted = up ?: return@awaitEachGesture
+        val isResting = lifted.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+        if (isHand() || (!isPen && isResting)) return@awaitEachGesture
+        lifted.consume()
+        actions().onOpen()
+        return@awaitEachGesture
+    }
+
+    if (isHand()) return@awaitEachGesture
+    var distance = Offset.Zero
+    var isMoved = false
+    var isDropped = false
+    actions().onPickUp()
+    try {
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            if (isHand() || change.isConsumed) break
+            change.consume()
+            if (!change.pressed) {
+                isDropped = true
+                break
+            }
+            val by = change.positionChangeIgnoreConsumed()
+            distance += by
+            if (distance.getDistance() > viewConfiguration.touchSlop) isMoved = true
+            actions().onDrag(by)
+        }
+    } finally {
+        // Also when the marker goes away under the finger.
+        actions().onDrop(isDropped && isMoved)
+    }
+    if (isPen && isDropped && !isMoved) actions().onOpen()
 }
 
 @Composable
-private fun Marker(note: StickyNote, isStylusEngaged: () -> Boolean, onClick: () -> Unit) {
-    val open by rememberUpdatedState(onClick)
+private fun Marker(note: StickyNote, isStylusEngaged: () -> Boolean, isHeld: () -> Boolean, actions: MarkerActions) {
+    val current by rememberUpdatedState(actions)
     val shape = RoundedCornerShape(7.dp)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(MARKER_SIZE)
-            .pointerInput(Unit) { detectDeliberateTap(isStylusEngaged) { open() } }
+            .pointerInput(Unit) { detectMarkerGestures(isStylusEngaged) { current } }
             .semantics {
                 contentDescription = "Sticky note: ${note.title}"
                 role = Role.Button
-                onClick { open(); true }
+                onClick { current.onOpen(); true }
             },
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(26.dp).shadow(2.dp, shape).background(Color(note.color.markerArgb), shape),
+            modifier = Modifier
+                .graphicsLayer {
+                    val scale = if (isHeld()) 1.25f else 1f
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .size(26.dp).shadow(2.dp, shape).background(Color(note.color.markerArgb), shape),
         ) {
             Icon(FlexIcons.Sticky, contentDescription = null, tint = MARKER_INK, modifier = Modifier.size(20.dp))
         }

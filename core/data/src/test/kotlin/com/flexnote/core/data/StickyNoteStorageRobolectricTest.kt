@@ -9,6 +9,7 @@ import com.flexnote.core.data.repository.StickyNoteRepository
 import com.flexnote.core.data.repository.StrokeRepository
 import com.flexnote.core.domain.model.DocumentRecord
 import com.flexnote.core.domain.model.DrawingTool
+import com.flexnote.core.domain.model.PdfPoint
 import com.flexnote.core.domain.model.PdfRect
 import com.flexnote.core.domain.model.StickyColor
 import com.flexnote.core.domain.model.StickyNote
@@ -49,6 +50,16 @@ class StickyNoteStorageRobolectricTest {
             listOf(note.copy(title = "Part 2", color = StickyColor.GREEN, paperHeightPt = 760f)),
             stickies.observe("doc-1").first(),
         )
+    }
+
+    @Test
+    fun markerKeepsThePlaceItWasMovedTo() = runTest {
+        val moved = note("n1", "doc-1").copy(markerAt = PdfPoint(12.5f, 480f))
+        stickies.upsert(moved)
+        assertEquals(listOf(moved), stickies.getNotes("doc-1"))
+        stickies.setMarker("n1", PdfPoint(99f, 10f))
+        stickies.setTitle("n1", "Part 2")
+        assertEquals(listOf(moved.copy(title = "Part 2", markerAt = PdfPoint(99f, 10f))), stickies.getNotes("doc-1"))
     }
 
     @Test

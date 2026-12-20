@@ -2,10 +2,12 @@ package com.flexnote.core.domain.sticky
 
 import com.flexnote.core.domain.layout.FloatRect
 import com.flexnote.core.domain.layout.FloatingWindowBounds
+import com.flexnote.core.domain.model.PdfPoint
 import com.flexnote.core.domain.model.PdfRect
 import com.flexnote.core.domain.text.PdfWord
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 /** Names a note after the text of its part. */
 object StickyTitle {
@@ -58,6 +60,15 @@ object StickyPlacement {
 data class MarkerSpot(val stickyId: String, val x: Float, val y: Float)
 
 object StickyMarkers {
+    /** Size of the marker in an exported PDF, in points. */
+    const val SIZE_PT = 20f
+
+    /** The nearest centre that keeps a whole marker on the page. */
+    fun insidePage(centre: PdfPoint, pageWidthPt: Float, pageHeightPt: Float): PdfPoint {
+        fun clamp(value: Float, length: Float) = min(SIZE_PT / 2, length / 2).let { value.coerceIn(it, length - it) }
+        return PdfPoint(clamp(centre.xPt, pageWidthPt), clamp(centre.yPt, pageHeightPt))
+    }
+
     /** Moves markers of neighbouring parts down until none covers another. Keeps the order of [wanted]. */
     fun stack(wanted: List<MarkerSpot>, sizePx: Float): List<MarkerSpot> {
         val placed = LinkedHashMap<String, MarkerSpot>()

@@ -259,7 +259,7 @@ class LibraryBackupRobolectricTest {
     // --- helpers ---
 
     private fun openDb(): FlexNoteDatabase = db ?: Room.databaseBuilder(context, FlexNoteDatabase::class.java, FlexNoteDatabase.DATABASE_NAME)
-        .addMigrations(FlexNoteDatabase.MIGRATION_1_2, FlexNoteDatabase.MIGRATION_2_3, FlexNoteDatabase.MIGRATION_3_4, FlexNoteDatabase.MIGRATION_4_5)
+        .addMigrations(FlexNoteDatabase.MIGRATION_1_2, FlexNoteDatabase.MIGRATION_2_3, FlexNoteDatabase.MIGRATION_3_4, FlexNoteDatabase.MIGRATION_4_5, FlexNoteDatabase.MIGRATION_5_6)
         .allowMainThreadQueries()
         .build()
         .also { db = it }

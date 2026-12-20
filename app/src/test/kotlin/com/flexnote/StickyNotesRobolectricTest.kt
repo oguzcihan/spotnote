@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.flexnote.core.domain.model.DrawingTool
 import com.flexnote.core.domain.model.PageTemplate
+import com.flexnote.core.domain.model.PdfPoint
 import com.flexnote.core.domain.model.PdfRect
 import com.flexnote.core.domain.model.StickyColor
 import com.flexnote.core.domain.model.StickyNote
@@ -18,6 +19,7 @@ import com.flexnote.core.pdf.NotebookPdfGenerator
 import com.flexnote.ui.state.PaneId
 import com.flexnote.ui.state.WorkspaceUiState
 import com.flexnote.ui.state.WorkspaceViewModel
+import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -301,6 +303,32 @@ class StickyNotesRobolectricTest {
         open("low")
         // 700 pt of ink and 60 pt of margin, in steps of 200 pt from 360.
         assertEquals(760f, state.openSticky!!.note.paperHeightPt, 0f)
+    }
+
+    @Test
+    fun movedMarkerIsRemembered() {
+        val id = writtenSticky("a")
+        viewModel.moveStickyMarker(id, PdfPoint(30f, 40f))
+        assertEquals(PdfPoint(30f, 40f), state.openSticky!!.note.markerAt)
+        assertEquals(PART, state.openSticky!!.note.partRect)
+        awaitUntil { storedNotes(pdf).singleOrNull()?.markerAt == PdfPoint(30f, 40f) }
+    }
+
+    @Test
+    fun exportCarriesTheStickyNotes() {
+        val id = newSticky().stickyId
+        // Still held back by the ink view when the export starts.
+        viewModel.stickies.inkFlusher = {
+            viewModel.stickies.inkFlusher = null
+            viewModel.stickies.onStrokesEdited(id, emptyList(), listOf(stroke("late", id)))
+        }
+        val file = File(app.cacheDir, "sent.pdf").apply { writeBytes(ByteArray(0)) }
+        viewModel.exportFlattenedPdf(Uri.fromFile(file))
+        awaitUntil { !state.isExporting }
+        assertEquals("Exported annotated PDF", state.statusMessage)
+        val source = File(Uri.parse(state.activeDocument!!.uriString).path!!)
+        val pages = PDDocument.load(source).use { it.numberOfPages }
+        PDDocument.load(file).use { assertEquals(pages + 1, it.numberOfPages) }
     }
 
     @Test

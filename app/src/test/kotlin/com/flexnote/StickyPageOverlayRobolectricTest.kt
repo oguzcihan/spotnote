@@ -141,6 +141,49 @@ class StickyPageOverlayRobolectricTest {
         viewModel.closeSticky()
         screen.settle()
 
+        // Held and dragged, a marker moves; its part stays.
+        fun stored(id: String) = runBlocking { app.stickyNoteRepository.getNotes(documentId) }.first { it.stickyId == id }
+        fun dragTo(target: PdfPoint, tool: Int, isHeld: Boolean = true, onTheWay: () -> Unit = {}) {
+            val from = screen.bounds("Sticky note: A").center
+            val (x, y) = page(0).inWindow(target)
+            screen.drag(from.x, from.y, x, y, tool, isHeld, onTheWay)
+        }
+        fun assertMarkerAt(what: String, point: PdfPoint) {
+            val (x, y) = page(0).inWindow(point)
+            val centre = screen.bounds("Sticky note: A").center
+            assertEquals("$what: x", x, centre.x, 1.5f)
+            assertEquals("$what: y", y, centre.y, 1.5f)
+            assertNull("$what: no note opened", state.openSticky)
+        }
+        val corner = PdfPoint(PART.rightPt, PART.topPt)
+        val byPen = PdfPoint(200f, 520f)
+        val byFinger = PdfPoint(380f, 600f)
+        dragTo(byPen, MotionEvent.TOOL_TYPE_FINGER, isHeld = false)
+        assertMarkerAt("A swipe across it", corner)
+        dragTo(byPen, MotionEvent.TOOL_TYPE_STYLUS)
+        assertMarkerAt("Pen", byPen)
+        assertEquals(byPen.xPt, stored("A").markerAt!!.xPt, 2f)
+        assertEquals(byPen.yPt, stored("A").markerAt!!.yPt, 2f)
+        assertEquals(PART, stored("A").partRect)
+        assertTrue("No ink on the page", state.main.pageStrokesMap[0].isNullOrEmpty())
+        assertEquals("The page stayed", 0, state.main.currentPageIndex)
+        viewModel.main.setStylusEngaged(true)
+        dragTo(byFinger, MotionEvent.TOOL_TYPE_FINGER)
+        assertMarkerAt("Hand while the pen writes", byPen)
+        viewModel.main.setStylusEngaged(false)
+        dragTo(byFinger, MotionEvent.TOOL_TYPE_FINGER) { viewModel.main.setStylusEngaged(true) }
+        assertMarkerAt("The pen came while the hand moved it", byPen)
+        viewModel.main.setStylusEngaged(false)
+        dragTo(byFinger, MotionEvent.TOOL_TYPE_FINGER)
+        assertMarkerAt("Finger", byFinger)
+        // Off the page it stops at the edge.
+        dragTo(PdfPoint(-60f, 600f), MotionEvent.TOOL_TYPE_FINGER)
+        assertEquals(10f, stored("A").markerAt!!.xPt, 0f)
+        screen.bounds("Sticky note: A").center.let { screen.tap(it.x, it.y, MotionEvent.TOOL_TYPE_FINGER) }
+        screen.until("a moved marker opens its note") { state.openSticky?.note?.stickyId == "A" }
+        viewModel.closeSticky()
+        screen.settle()
+
         // Clip asks what to make of the area.
         page(0).onExcerptCaptured!!.invoke(0, PART)
         screen.until("the clip menu shows") { screen.nodes("To cards").isNotEmpty() && screen.nodes("Sticky note").isNotEmpty() }

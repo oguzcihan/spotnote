@@ -83,6 +83,7 @@ dependencies {
     implementation(libs.androidx.input.motionprediction)
 
     testImplementation(libs.junit)
+    testImplementation(libs.pdfbox.android)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.kotlinx.coroutines.test)

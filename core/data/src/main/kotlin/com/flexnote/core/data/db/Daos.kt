@@ -144,6 +144,9 @@ interface StickyNoteDao {
     @Query("UPDATE sticky_notes SET paperHeightPt = :heightPt WHERE stickyId = :stickyId")
     suspend fun setPaperHeight(stickyId: String, heightPt: Float)
 
+    @Query("UPDATE sticky_notes SET markerXPt = :xPt, markerYPt = :yPt WHERE stickyId = :stickyId")
+    suspend fun setMarker(stickyId: String, xPt: Float, yPt: Float)
+
     @Query("DELETE FROM page_strokes WHERE documentId = :stickyId")
     suspend fun deleteInk(stickyId: String)
 

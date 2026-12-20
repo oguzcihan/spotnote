@@ -269,6 +269,7 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
     val stickyCallbacks = remember(viewModel) {
         StickyPageCallbacks(
             onOpen = { viewModel.openSticky(it, goToPart = false) },
+            onMove = viewModel::moveStickyMarker,
             isStylusEngaged = { viewModel.uiState.value.isStylusEngaged },
             onPartPositioned = { id, rect ->
                 val open = viewModel.uiState.value.openSticky

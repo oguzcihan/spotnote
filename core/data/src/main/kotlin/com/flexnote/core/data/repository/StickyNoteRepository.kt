@@ -2,10 +2,12 @@ package com.flexnote.core.data.repository
 
 import com.flexnote.core.data.db.StickyNoteDao
 import com.flexnote.core.data.db.StickyNoteEntity
+import com.flexnote.core.domain.model.PdfPoint
 import com.flexnote.core.domain.model.PdfRect
 import com.flexnote.core.domain.model.StickyColor
 import com.flexnote.core.domain.model.StickyNote
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** Sticky notes without their ink, which [StrokeRepository] keeps under the id of the note. */
@@ -14,6 +16,8 @@ class StickyNoteRepository(private val dao: StickyNoteDao) {
     /** Notes of a document in reading order: by page, then from top to bottom. */
     fun observe(documentId: String): Flow<List<StickyNote>> =
         dao.observeNotes(documentId).map { list -> list.map { it.toDomain() } }
+
+    suspend fun getNotes(documentId: String): List<StickyNote> = observe(documentId).first()
 
     suspend fun upsert(note: StickyNote) = dao.upsertNote(
         StickyNoteEntity(
@@ -28,6 +32,8 @@ class StickyNoteRepository(private val dao: StickyNoteDao) {
             color = note.color.name,
             paperHeightPt = note.paperHeightPt,
             createdAtEpochMs = note.createdAtEpochMs,
+            markerXPt = note.markerAt?.xPt,
+            markerYPt = note.markerAt?.yPt,
         ),
     )
 
@@ -36,6 +42,8 @@ class StickyNoteRepository(private val dao: StickyNoteDao) {
     suspend fun setColor(stickyId: String, color: StickyColor) = dao.setColor(stickyId, color.name)
 
     suspend fun setPaperHeight(stickyId: String, heightPt: Float) = dao.setPaperHeight(stickyId, heightPt)
+
+    suspend fun setMarker(stickyId: String, centre: PdfPoint) = dao.setMarker(stickyId, centre.xPt, centre.yPt)
 
     /** Deletes the note together with its ink. */
     suspend fun delete(stickyId: String) = dao.deleteNote(stickyId)
@@ -52,5 +60,6 @@ class StickyNoteRepository(private val dao: StickyNoteDao) {
         color = StickyColor.entries.firstOrNull { it.name == color } ?: StickyColor.YELLOW,
         paperHeightPt = paperHeightPt,
         createdAtEpochMs = createdAtEpochMs,
+        markerAt = markerXPt?.let { x -> markerYPt?.let { y -> PdfPoint(x, y) } },
     )
 }

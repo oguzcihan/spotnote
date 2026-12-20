@@ -24,4 +24,9 @@ data class StickyNote(
     val color: StickyColor = StickyColor.YELLOW,
     val paperHeightPt: Float = StickyPaper.INITIAL_HEIGHT_PT,
     val createdAtEpochMs: Long,
-)
+    /** Centre of the page marker once the reader has moved it. */
+    val markerAt: PdfPoint? = null,
+) {
+    /** Where the marker is: on the top right corner of the part until it is moved. */
+    val markerPoint: PdfPoint get() = markerAt ?: PdfPoint(partRect.rightPt, partRect.topPt)
+}

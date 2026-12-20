@@ -73,17 +73,37 @@ internal class ComposeScreen {
     /** A real tap, through the window, so that whatever lies on top gets it. */
     fun tap(x: Float, y: Float, tool: Int, holdTicks: Int = 1) {
         val down = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = tool }
-            val coords = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 0.5f; size = 0.01f }
-            val event = MotionEvent.obtain(
-                down, SystemClock.uptimeMillis(), action, 1, arrayOf(properties), arrayOf(coords), 0, 0, 1f, 1f, 0, 0,
-                InputDevice.SOURCE_TOUCHSCREEN, 0,
-            )
-            activity.window.decorView.dispatchTouchEvent(event)
-            event.recycle()
-            repeat(if (action == MotionEvent.ACTION_DOWN) holdTicks else 1) { tick() }
+        send(down, MotionEvent.ACTION_DOWN, x, y, tool)
+        repeat(holdTicks) { tick() }
+        send(down, MotionEvent.ACTION_UP, x, y, tool)
+        tick()
+    }
+
+    /** Presses, keeps still when [isHeld], and moves to ([toX], [toY]). [onTheWay] runs before the last step. */
+    fun drag(x: Float, y: Float, toX: Float, toY: Float, tool: Int, isHeld: Boolean = true, onTheWay: () -> Unit = {}) {
+        val down = SystemClock.uptimeMillis()
+        send(down, MotionEvent.ACTION_DOWN, x, y, tool)
+        // Compose measures a long press on the real clock, not on that of Robolectric.
+        val heldUntil = System.nanoTime() + if (isHeld) 700_000_000L else 0L
+        do tick() while (System.nanoTime() < heldUntil)
+        for (step in 1..6) {
+            if (step == 6) onTheWay()
+            send(down, MotionEvent.ACTION_MOVE, x + (toX - x) * step / 6f, y + (toY - y) * step / 6f, tool)
+            repeat(5) { tick() }
         }
+        send(down, MotionEvent.ACTION_UP, toX, toY, tool)
+        settle()
+    }
+
+    private fun send(down: Long, action: Int, x: Float, y: Float, tool: Int) {
+        val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = tool }
+        val coords = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 0.5f; size = 0.01f }
+        val event = MotionEvent.obtain(
+            down, SystemClock.uptimeMillis(), action, 1, arrayOf(properties), arrayOf(coords), 0, 0, 1f, 1f, 0, 0,
+            InputDevice.SOURCE_TOUCHSCREEN, 0,
+        )
+        activity.window.decorView.dispatchTouchEvent(event)
+        event.recycle()
     }
 
     private fun clickable(label: String): SemanticsNode? = nodes(label).firstNotNullOfOrNull { node ->

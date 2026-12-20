@@ -39,10 +39,12 @@ import com.flexnote.core.domain.model.DrawingTool
 import com.flexnote.core.domain.model.ExcerptBacklink
 import com.flexnote.core.domain.model.NoteBlock
 import com.flexnote.core.domain.model.PageTemplate
+import com.flexnote.core.domain.model.PdfPoint
 import com.flexnote.core.domain.model.PdfRect
 import com.flexnote.core.domain.model.StickyNote
 import com.flexnote.core.domain.sticky.StickyTitle
 import com.flexnote.core.pdf.SamplePdfGenerator
+import com.flexnote.core.pdf.StickySheet
 import com.flexnote.ui.ink.AnnotationPainter
 import com.flexnote.ui.reader.worksOnPaper
 import kotlinx.coroutines.CancellationException
@@ -775,6 +777,8 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { if (it.isStickyFocused || it.openSticky == null) it else it.copy(isStickyFocused = true) }
     }
 
+    fun moveStickyMarker(stickyId: String, centre: PdfPoint) = stickies.moveMarker(stickyId, centre)
+
     fun goToStickyPart() {
         _uiState.value.openSticky?.let { goToPartOf(it.note) }
     }
@@ -976,6 +980,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun exportFlattenedPdf(destinationUri: Uri) {
         val doc = _uiState.value.activeDocument ?: return
+        stickies.flushInk()
         _uiState.update { it.copy(isExporting = true) }
         viewModelScope.launch {
             // Build the result aside first: the destination may be the source file itself, and
@@ -985,9 +990,11 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
                 writeMutex.withLock { }
                 val strokes = app.strokeRepository.getAllDocumentStrokes(doc.documentId)
                 val textBoxes = app.pageExtrasRepository.getTextBoxes(doc.documentId)
+                val sheets = app.stickyNoteRepository.getNotes(doc.documentId)
+                    .map { StickySheet(it, app.strokeRepository.getAllDocumentStrokes(it.stickyId)) }
                 withContext(Dispatchers.IO) {
                     openSource(doc).use { input ->
-                        temp.outputStream().use { app.pdfVectorFlattener.flatten(input, it, strokes, textBoxes) }
+                        temp.outputStream().use { app.pdfVectorFlattener.flatten(input, it, strokes, textBoxes, sheets) }
                     }
                     app.safDocumentManager.openOutputStream(destinationUri).use { output ->
                         temp.inputStream().use { it.copyTo(output) }

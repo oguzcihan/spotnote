@@ -3,7 +3,10 @@ package com.flexnote.core.pdf
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.flexnote.core.domain.model.DrawingTool
+import com.flexnote.core.domain.model.PdfPoint
 import com.flexnote.core.domain.model.PdfRect
+import com.flexnote.core.domain.model.StickyColor
+import com.flexnote.core.domain.model.StickyNote
 import com.flexnote.core.domain.model.StrokeSample
 import com.flexnote.core.domain.model.StrokeStyle
 import com.flexnote.core.domain.model.VectorStrokeRecord
@@ -12,6 +15,8 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -135,6 +140,63 @@ class PdfBoxPipelineRobolectricTest {
         // Long axis 1.7 x 10 pt, at 20%, 60% and 100% of the pressure range.
         listOf(3.4f, 10.2f, 17f).zip(widths).forEach { (expected, actual) -> assertEquals(expected, actual, 0.05f) }
         assertEquals(3, widths.size)
+    }
+
+    @Test
+    fun stickyNotesBecomeLinkedPages() = runTest {
+        val source = PDDocument.load(buildTwoPageTestPdf()).use { doc ->
+            doc.getPage(0).annotations = listOf(PDAnnotationLink().apply { rectangle = PDRectangle(5f, 5f, 10f, 10f) })
+            ByteArrayOutputStream().also(doc::save).toByteArray()
+        }
+        val part = PdfRect(50f, 60f, 300f, 200f)
+        val moved = StickyNote("a", "d", 0, part, "Şıklar", StickyColor.PINK, markerAt = PdfPoint(400f, 500f), createdAtEpochMs = 1L)
+        val sheets = listOf(
+            StickySheet(moved, listOf(ink("i1", "a"))),
+            StickySheet(moved.copy(stickyId = "blank", title = "Blank"), emptyList()),
+            StickySheet(moved.copy(stickyId = "b", pageIndex = 1, title = "Turned"), listOf(ink("i2", "b", bottom = 900f))),
+            StickySheet(moved.copy(stickyId = "lost", pageIndex = 99), listOf(ink("i3", "lost"))),
+        )
+        val out = ByteArrayOutputStream()
+        PdfBoxVectorFlattener(context).flatten(ByteArrayInputStream(source), out, emptyList(), stickies = sheets)
+
+        PDDocument.load(out.toByteArray()).use { doc ->
+            assertEquals("One page per written note", 4, doc.numberOfPages)
+            fun text(page: Int) = PDFTextStripper().apply { startPage = page + 1; endPage = page + 1 }.getText(doc)
+            fun links(page: Int) = doc.getPage(page).annotations.filterIsInstance<PDAnnotationLink>()
+            fun target(link: PDAnnotationLink) = (link.destination as PDPageDestination).retrievePageNumber()
+            fun displayWidth(page: PDPage) = if (page.rotation % 180 == 0) page.cropBox.width else page.cropBox.height
+
+            assertEquals("The source's own link stays", 2, links(0).size)
+            for ((page, sheet) in listOf(0 to 2, 1 to 3)) {
+                val link = links(page).last()
+                assertEquals(sheet, target(link))
+                val box = doc.getPage(page).cropBox
+                val marker = PdfBoxVectorFlattener.toPdfUserSpace(
+                    400f, 500f, box.lowerLeftX, box.lowerLeftY, box.upperRightX, box.upperRightY, doc.getPage(page).rotation,
+                )
+                assertEquals(marker.xPt, (link.rectangle.lowerLeftX + link.rectangle.upperRightX) / 2, 0.1f)
+                assertEquals(marker.yPt, (link.rectangle.lowerLeftY + link.rectangle.upperRightY) / 2, 0.1f)
+                assertEquals(20f, link.rectangle.width, 0.1f)
+
+                assertEquals("As wide as its page", displayWidth(doc.getPage(page)), doc.getPage(sheet).cropBox.width, 0.5f)
+                assertEquals(page, target(links(sheet).single()))
+                assertTrue(text(sheet), text(sheet).contains("Back to p. ${page + 1}"))
+                val content = doc.getPage(sheet).contents.use { it.readBytes().toString(Charsets.ISO_8859_1) }
+                assertTrue("Ink in its own colour", Regex("""0\.2\d* 0\.4\d* 0\.6\d* RG""").containsMatchIn(content))
+            }
+            assertTrue(text(2), text(2).contains("Şıklar"))
+            // Paper shorter than its ink is drawn long enough: 300 pt wide, scaled to the page.
+            val long = doc.getPage(3).cropBox
+            assertTrue("$long", long.height / long.width * 300f >= 900f)
+        }
+    }
+
+    private fun ink(id: String, stickyId: String, bottom: Float = 60f): VectorStrokeRecord {
+        val samples = listOf(StrokeSample(40f, bottom - 20f), StrokeSample(120f, bottom, elapsedMillis = 9L))
+        return VectorStrokeRecord(
+            id, stickyId, 0, StrokeStyle(DrawingTool.PEN, 0xFF336699.toInt(), 2f),
+            VectorStrokeRecord.computeBoundingBox(samples, 2f), samples, 1L, 1L,
+        )
     }
 
     @Test

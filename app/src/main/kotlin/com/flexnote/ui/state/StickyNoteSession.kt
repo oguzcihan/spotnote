@@ -4,6 +4,7 @@ import com.flexnote.core.domain.geometry.StrokeEditing
 import com.flexnote.core.domain.history.PageCommand
 import com.flexnote.core.domain.history.UndoRedoCommandStack
 import com.flexnote.core.domain.layout.FloatingWindowFractions
+import com.flexnote.core.domain.model.PdfPoint
 import com.flexnote.core.domain.model.PdfRect
 import com.flexnote.core.domain.model.StickyColor
 import com.flexnote.core.domain.model.StickyNote
@@ -189,6 +190,15 @@ class StickyNoteSession(
         val id = open?.note?.stickyId ?: return
         updateOpen { it.copy(note = it.note.copy(color = color)) }
         host.persist { app.stickyNoteRepository.setColor(id, color) }
+    }
+
+    /** Moves the marker on its page. The part of the note stays where it is. */
+    fun moveMarker(stickyId: String, centre: PdfPoint) {
+        if (stickyId in goneIds) return
+        // At once, so that the marker does not jump back until the stored note arrives.
+        update { s -> s.copy(stickyNotes = s.stickyNotes.map { if (it.stickyId == stickyId) it.copy(markerAt = centre) else it }) }
+        updateOpen { if (it.note.stickyId == stickyId) it.copy(note = it.note.copy(markerAt = centre)) else it }
+        host.persist { app.stickyNoteRepository.setMarker(stickyId, centre) }
     }
 
     fun setBounds(bounds: FloatingWindowFractions) =
