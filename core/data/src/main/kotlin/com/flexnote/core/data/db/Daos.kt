@@ -4,7 +4,10 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
+
+data class DocumentUriRow(val documentId: String, val uriString: String)
 
 @Dao
 interface DocumentDao {
@@ -14,11 +17,105 @@ interface DocumentDao {
     @Query("SELECT * FROM documents WHERE documentId = :documentId LIMIT 1")
     suspend fun getDocumentById(documentId: String): DocumentEntity?
 
+    @Query("SELECT documentId FROM documents WHERE uriString = :uriString LIMIT 1")
+    suspend fun getDocumentIdByUri(uriString: String): String?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDocument(entity: DocumentEntity)
 
     @Query("UPDATE documents SET lastPageIndex = :pageIndex, updatedAtEpochMs = :updatedAtMs WHERE documentId = :documentId")
     suspend fun updateLastPage(documentId: String, pageIndex: Int, updatedAtMs: Long)
+
+    @Query("UPDATE documents SET displayName = :displayName WHERE documentId = :documentId")
+    suspend fun rename(documentId: String, displayName: String)
+
+    @Query("UPDATE documents SET folderName = :folderName WHERE documentId = :documentId")
+    suspend fun moveToFolder(documentId: String, folderName: String)
+
+    @Query("UPDATE documents SET pageCount = :pageCount WHERE documentId = :documentId")
+    suspend fun updatePageCount(documentId: String, pageCount: Int)
+
+    @Query("UPDATE documents SET isFavorite = :isFavorite WHERE documentId = :documentId")
+    suspend fun setFavorite(documentId: String, isFavorite: Boolean)
+
+    @Query("UPDATE documents SET fileSizeBytes = :bytes WHERE documentId = :documentId")
+    suspend fun updateFileSize(documentId: String, bytes: Long)
+
+    @Query("SELECT documentId, uriString FROM documents WHERE fileSizeBytes = 0")
+    suspend fun getDocumentsMissingFileSize(): List<DocumentUriRow>
+
+    /**
+     * Inserts or replaces a document row but keeps the user-owned [DocumentEntity.isFavorite] and, when the
+     * incoming size is unknown (0), the cached [DocumentEntity.fileSizeBytes].
+     */
+    @Transaction
+    suspend fun upsertPreservingLibraryFields(entity: DocumentEntity) {
+        val existing = getDocumentById(entity.documentId)
+        upsertDocument(
+            if (existing == null) entity else entity.copy(
+                isFavorite = existing.isFavorite,
+                fileSizeBytes = if (entity.fileSizeBytes > 0) entity.fileSizeBytes else existing.fileSizeBytes,
+            ),
+        )
+    }
+
+    @Query("UPDATE documents SET noteDocumentId = :noteDocumentId WHERE documentId = :documentId")
+    suspend fun setNoteDocument(documentId: String, noteDocumentId: String?)
+
+    @Query("UPDATE documents SET noteDocumentId = NULL WHERE noteDocumentId = :noteDocumentId")
+    suspend fun detachNoteDocumentEverywhere(noteDocumentId: String)
+
+    @Query("DELETE FROM documents WHERE documentId = :documentId")
+    suspend fun deleteDocumentRow(documentId: String)
+
+    @Query("DELETE FROM page_strokes WHERE documentId = :documentId")
+    suspend fun deleteDocumentStrokes(documentId: String)
+
+    @Query("DELETE FROM text_boxes WHERE documentId = :documentId")
+    suspend fun deleteDocumentTextBoxes(documentId: String)
+
+    @Query("DELETE FROM bookmarks WHERE documentId = :documentId")
+    suspend fun deleteDocumentBookmarks(documentId: String)
+
+    /**
+     * Removes a document with its ink, text boxes and bookmarks. Study notes are kept. Documents
+     * that used it as their note document only lose the link.
+     */
+    @Transaction
+    suspend fun deleteDocumentCascade(documentId: String) {
+        deleteDocumentStrokes(documentId)
+        deleteDocumentTextBoxes(documentId)
+        deleteDocumentBookmarks(documentId)
+        detachNoteDocumentEverywhere(documentId)
+        deleteDocumentRow(documentId)
+    }
+}
+
+@Dao
+interface PageExtrasDao {
+    @Query("SELECT * FROM bookmarks WHERE documentId = :documentId ORDER BY pageIndex ASC")
+    fun observeBookmarks(documentId: String): Flow<List<BookmarkEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBookmark(entity: BookmarkEntity)
+
+    @Query("DELETE FROM bookmarks WHERE documentId = :documentId AND pageIndex = :pageIndex")
+    suspend fun deleteBookmark(documentId: String, pageIndex: Int)
+
+    @Query("SELECT * FROM text_boxes WHERE documentId = :documentId ORDER BY createdAtEpochMs ASC")
+    suspend fun getTextBoxes(documentId: String): List<TextBoxEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTextBoxes(entities: List<TextBoxEntity>)
+
+    @Query("DELETE FROM text_boxes WHERE textBoxId IN (:ids)")
+    suspend fun deleteTextBoxes(ids: List<String>)
+
+    @Transaction
+    suspend fun replaceTextBoxes(removedIds: List<String>, added: List<TextBoxEntity>) {
+        deleteTextBoxes(removedIds)
+        upsertTextBoxes(added)
+    }
 }
 
 @Dao
@@ -46,6 +143,13 @@ interface StrokeDao {
 
     @Query("DELETE FROM page_strokes WHERE strokeId IN (:strokeIds)")
     suspend fun deleteStrokesByIds(strokeIds: List<String>)
+
+    @Transaction
+    suspend fun replaceStrokes(removedIds: List<String>, added: List<StrokeEntity>) {
+        // SQLite limits the number of bound variables per statement.
+        removedIds.chunked(500).forEach { deleteStrokesByIds(it) }
+        upsertStrokes(added)
+    }
 
     @Query("DELETE FROM page_strokes WHERE documentId = :documentId AND pageIndex = :pageIndex")
     suspend fun deletePageStrokes(documentId: String, pageIndex: Int)

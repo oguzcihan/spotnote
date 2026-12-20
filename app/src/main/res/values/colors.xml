@@ -1,0 +1,4 @@
+<resources>
+    <!-- Same as the Compose theme's background, so nothing flashes before the first frame. -->
+    <color name="window_background">#EEF1F5</color>
+</resources>

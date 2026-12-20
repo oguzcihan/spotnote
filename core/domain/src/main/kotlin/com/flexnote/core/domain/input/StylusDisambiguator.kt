@@ -79,9 +79,11 @@ class StylusDisambiguator(
     private var lastStylusActivityTimeMs: Long = Long.MIN_VALUE
 
     fun isStylusEngaged(eventTimeMs: Long): Boolean {
-        if (isStylusDown || isStylusHovering) return true
+        if (isStylusDown) return true
         if (lastStylusActivityTimeMs == Long.MIN_VALUE) return false
         val elapsed = eventTimeMs - lastStylusActivityTimeMs
+        // A pen in range keeps emitting hover packets; silence means HOVER_EXIT went elsewhere.
+        if (isStylusHovering && elapsed <= HOVER_TIMEOUT_MS) return true
         return elapsed in 0L..palmCooldownMs
     }
 
@@ -121,11 +123,9 @@ class StylusDisambiguator(
                 isStylusDown = true
                 DisambiguationDecision.RouteStylus(isHover = false, cancelInFlightFingerGesture = false)
             }
-            PointerAction.UP, PointerAction.CANCEL -> {
+            // POINTER_UP: the pen lifted while a resting palm keeps the gesture stream alive.
+            PointerAction.UP, PointerAction.CANCEL, PointerAction.POINTER_UP -> {
                 isStylusDown = false
-                DisambiguationDecision.RouteStylus(isHover = false, cancelInFlightFingerGesture = false)
-            }
-            PointerAction.POINTER_UP -> {
                 DisambiguationDecision.RouteStylus(isHover = false, cancelInFlightFingerGesture = false)
             }
             PointerAction.HOVER_ENTER, PointerAction.HOVER_MOVE -> {
@@ -149,14 +149,11 @@ class StylusDisambiguator(
             isFingerGestureActive = false
             return DisambiguationDecision.RejectPalm("stylus_down")
         }
-        if (isStylusHovering) {
-            isFingerGestureActive = false
-            return DisambiguationDecision.RejectPalm("stylus_hover")
-        }
         if (isStylusEngaged(packet.eventTimeMs)) {
             isFingerGestureActive = false
-            return DisambiguationDecision.RejectPalm("stylus_cooldown")
+            return DisambiguationDecision.RejectPalm(if (isStylusHovering) "stylus_hover" else "stylus_cooldown")
         }
+        isStylusHovering = false
 
         if (packet.pointerCount == 1 && packet.touchMajorPx > palmTouchMajorThresholdPx) {
             isFingerGestureActive = false
@@ -182,6 +179,7 @@ class StylusDisambiguator(
 
     companion object {
         const val DEFAULT_PALM_COOLDOWN_MS = 180L
+        const val HOVER_TIMEOUT_MS = 1_500L
         const val DEFAULT_PALM_TOUCH_MAJOR_PX = 96f
     }
 }

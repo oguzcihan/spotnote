@@ -107,11 +107,43 @@ class PdfBoxPipelineRobolectricTest {
     }
 
     @Test
+    fun premiumStrokesKeepTheirChangingLineWidth() = runTest {
+        val quarterTurn = (Math.PI / 2).toFloat()
+        val samples = listOf(
+            StrokeSample(60f, 100f, 0f, 0f, quarterTurn, 0L),
+            StrokeSample(120f, 100f, 0f, 0f, quarterTurn, 8L),
+            StrokeSample(180f, 100f, 1f, 0f, quarterTurn, 16L),
+            StrokeSample(240f, 100f, 1f, 0f, quarterTurn, 24L),
+        )
+        val stroke = VectorStrokeRecord(
+            strokeId = "premium",
+            documentId = "doc-test",
+            pageIndex = 0,
+            style = StrokeStyle(DrawingTool.PREMIUM_PEN, 0xFF000000.toInt(), sizePt = 10f),
+            boundingBoxPt = VectorStrokeRecord.computeBoundingBox(samples, 10f),
+            samples = samples,
+            createdAtEpochMs = 1L,
+            zIndex = 1L,
+        )
+        val out = ByteArrayOutputStream()
+        PdfBoxVectorFlattener(context).flatten(ByteArrayInputStream(buildTwoPageTestPdf()), out, listOf(stroke))
+
+        val content = PDDocument.load(out.toByteArray()).use { doc ->
+            doc.getPage(0).contents.use { it.readBytes().toString(Charsets.ISO_8859_1) }
+        }
+        val widths = Regex("""([0-9.]+) w\b""").findAll(content).map { it.groupValues[1].toFloat() }.toList().takeLast(3)
+        // Long axis 1.7 x 10 pt, at 20%, 60% and 100% of the pressure range.
+        listOf(3.4f, 10.2f, 17f).zip(widths).forEach { (expected, actual) -> assertEquals(expected, actual, 0.05f) }
+        assertEquals(3, widths.size)
+    }
+
+    @Test
     fun excerptExtractorReadsOnlyTextInsideTargetPdfRect() = runTest {
         val sourceBytes = buildTwoPageTestPdf()
         val extractor = PdfExcerptExtractor(context)
         val result = extractor.extractExcerpt(
             blockId = "blk-1",
+            documentId = "doc-test",
             sourcePdfStream = ByteArrayInputStream(sourceBytes),
             pageIndex = 0,
             regionPt = PdfRect(leftPt = 40f, topPt = 60f, rightPt = 400f, bottomPt = 115f),

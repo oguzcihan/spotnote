@@ -46,22 +46,26 @@ class PdfRendererEngine(
 
     suspend fun open(documentId: String, pfd: ParcelFileDescriptor): Int = withContext(Dispatchers.IO) {
         mutex.withLock {
+            // Validate the new file first: a corrupt PDF must not close the document being read.
+            val newRenderer = try {
+                PdfRenderer(pfd)
+            } catch (e: Exception) {
+                runCatching { pfd.close() }
+                throw e
+            }
             closeInternal()
-            val newRenderer = PdfRenderer(pfd)
             fileDescriptor = pfd
             renderer = newRenderer
             activeDocumentId = documentId
             pageCount = newRenderer.pageCount
-            pageMetricsCache.clear()
-            bitmapCache.evictAll()
             pageCount
         }
     }
 
-    suspend fun getPageMetrics(pageIndex: Int): PdfPageMetrics = withContext(Dispatchers.IO) {
+    suspend fun getPageMetrics(documentId: String, pageIndex: Int): PdfPageMetrics = withContext(Dispatchers.IO) {
         mutex.withLock {
+            val pdf = requireRenderer(documentId)
             pageMetricsCache[pageIndex]?.let { return@withLock it }
-            val pdf = renderer ?: error("PdfRendererEngine is not open")
             require(pageIndex in 0 until pdf.pageCount) { "pageIndex $pageIndex out of bounds (${pdf.pageCount})" }
             pdf.openPage(pageIndex).use { page ->
                 val metrics = PdfPageMetrics(
@@ -79,14 +83,14 @@ class PdfRendererEngine(
     /**
      * Renders a full page at the requested pixel width (clamped to [MAX_BITMAP_DIM_PX]).
      */
-    suspend fun renderPage(pageIndex: Int, targetWidthPx: Int): Bitmap = withContext(Dispatchers.IO) {
-        val clampedWidth = targetWidthPx.coerceIn(256, MAX_BITMAP_DIM_PX)
-        val cacheKey = "${activeDocumentId ?: "none"}:$pageIndex:$clampedWidth"
+    suspend fun renderPage(documentId: String, pageIndex: Int, targetWidthPx: Int): Bitmap = withContext(Dispatchers.IO) {
+        val clampedWidth = targetWidthPx.coerceIn(MIN_BITMAP_DIM_PX, MAX_BITMAP_DIM_PX)
+        val cacheKey = "$documentId:$pageIndex:$clampedWidth"
         bitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return@withContext it }
 
         mutex.withLock {
             bitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return@withLock it }
-            val pdf = renderer ?: error("PdfRendererEngine is not open")
+            val pdf = requireRenderer(documentId)
             pdf.openPage(pageIndex).use { page ->
                 val aspect = page.height.toFloat() / max(1, page.width).toFloat()
                 val rawHeight = (clampedWidth * aspect).roundToInt()
@@ -117,19 +121,23 @@ class PdfRendererEngine(
     /**
      * Renders a crisp high-DPI crop of [regionPt] (in canonical 72-DPI PDF points).
      * Used for excerpt thumbnail snapshots and high-zoom tile patches.
+     * [drawAnnotations] paints on top with a canvas already transformed to page points.
      */
     suspend fun renderRegionBitmap(
+        documentId: String,
         pageIndex: Int,
         regionPt: PdfRect,
         scaleFactor: Float = 2.0f,
+        maxDimensionPx: Int = MAX_REGION_DIM_PX,
+        drawAnnotations: ((Canvas) -> Unit)? = null,
     ): Bitmap = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val pdf = renderer ?: error("PdfRendererEngine is not open")
+            val pdf = requireRenderer(documentId)
             pdf.openPage(pageIndex).use { page ->
                 val clamped = regionPt.clampToPage(page.width.toFloat(), page.height.toFloat())
                 val rawW = max(16f, clamped.widthPt * scaleFactor)
                 val rawH = max(16f, clamped.heightPt * scaleFactor)
-                val downscale = min(1f, MAX_REGION_DIM_PX.toFloat() / max(rawW, rawH))
+                val downscale = min(1f, maxDimensionPx.toFloat() / max(rawW, rawH))
                 val effectiveScale = scaleFactor * downscale
                 val bmpW = max(1, ceil(clamped.widthPt * effectiveScale).toInt())
                 val bmpH = max(1, ceil(clamped.heightPt * effectiveScale).toInt())
@@ -146,6 +154,7 @@ class PdfRendererEngine(
                     transform,
                     PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
                 )
+                drawAnnotations?.invoke(Canvas(bitmap).apply { concat(transform) })
                 bitmap
             }
         }
@@ -164,6 +173,12 @@ class PdfRendererEngine(
         closeInternal()
     }
 
+    /** Late requests from a page of the previously open document must never hit the new one. */
+    private fun requireRenderer(documentId: String): PdfRenderer {
+        check(activeDocumentId == documentId) { "Document $documentId is not open" }
+        return requireNotNull(renderer)
+    }
+
     private fun closeInternal() {
         runCatching { renderer?.close() }
         runCatching { fileDescriptor?.close() }
@@ -177,11 +192,12 @@ class PdfRendererEngine(
 
     companion object {
         const val MAX_BITMAP_DIM_PX = 2400
+        const val MIN_BITMAP_DIM_PX = 160
         const val MAX_REGION_DIM_PX = 1600
 
         private fun defaultCacheSizeBytes(): Int {
             val maxMem = Runtime.getRuntime().maxMemory().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            return (maxMem / 8).coerceIn(8 * 1024 * 1024, 96 * 1024 * 1024)
+            return (maxMem / 4).coerceIn(8 * 1024 * 1024, 192 * 1024 * 1024)
         }
     }
 }

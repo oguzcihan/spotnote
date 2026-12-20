@@ -2,14 +2,19 @@ package com.flexnote.core.pdf
 
 import android.content.Context
 import android.graphics.Color
+import com.flexnote.core.domain.geometry.VariableWidthInk
 import com.flexnote.core.domain.model.DrawingTool
 import com.flexnote.core.domain.model.PdfPoint
+import com.flexnote.core.domain.model.TextBoxRecord
 import com.flexnote.core.domain.model.VectorStrokeRecord
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
+import com.tom_roush.pdfbox.util.Matrix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.InputStream
@@ -28,10 +33,13 @@ class PdfBoxVectorFlattener(private val context: Context) {
         sourcePdfStream: InputStream,
         outputPdfStream: OutputStream,
         strokes: List<VectorStrokeRecord>,
+        textBoxes: List<TextBoxRecord> = emptyList(),
     ): Int = withContext(Dispatchers.IO) {
         PdfBoxInitializer.ensureInitialized(context)
 
         val strokesByPage = strokes
+            // Masking tape is a study aid; exporting it would hide the content underneath.
+            .filter { it.style.tool != DrawingTool.MASK }
             .groupBy { it.pageIndex }
             .mapValues { (_, list) -> list.sortedWith(compareBy({ it.zIndex }, { it.createdAtEpochMs })) }
 
@@ -43,9 +51,53 @@ class PdfBoxVectorFlattener(private val context: Context) {
                 appendStrokesToPage(document, page, pageStrokes)
                 flattenedStrokeCount += pageStrokes.size
             }
+            if (textBoxes.isNotEmpty()) {
+                val font = loadUnicodeFont(document)
+                for ((pageIndex, boxes) in textBoxes.groupBy { it.pageIndex }) {
+                    if (pageIndex !in 0 until document.numberOfPages) continue
+                    appendTextBoxesToPage(document, document.getPage(pageIndex), boxes, font)
+                }
+            }
             document.save(outputPdfStream)
         }
         flattenedStrokeCount
+    }
+
+    /** Embedded TrueType font, because the standard Type 1 fonts cannot encode e.g. Turkish text. */
+    private fun loadUnicodeFont(document: PDDocument): PDFont =
+        context.assets.open(UNICODE_FONT_ASSET).use { PDType0Font.load(document, it) }
+
+    private fun appendTextBoxesToPage(
+        document: PDDocument,
+        page: PDPage,
+        boxes: List<TextBoxRecord>,
+        font: PDFont,
+    ) {
+        val box = page.cropBox
+        val rotation = ((page.rotation % 360) + 360) % 360
+        PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+            for (record in boxes) {
+                cs.beginText()
+                cs.setFont(font, record.fontSizePt)
+                cs.setNonStrokingColor(
+                    Color.red(record.colorArgb) / 255f,
+                    Color.green(record.colorArgb) / 255f,
+                    Color.blue(record.colorArgb) / 255f,
+                )
+                var baseline = record.topPt + record.fontSizePt * TEXT_ASCENT_RATIO
+                for (line in wrapText(record.text, font, record.fontSizePt, record.widthPt)) {
+                    val p = toPdfUserSpace(
+                        record.leftPt, baseline, box.lowerLeftX, box.lowerLeftY, box.upperRightX, box.upperRightY, rotation,
+                    )
+                    cs.setTextMatrix(
+                        Matrix.getRotateInstance(Math.toRadians(rotation.toDouble()), p.xPt, p.yPt),
+                    )
+                    cs.showText(line)
+                    baseline += record.fontSizePt * TEXT_LINE_RATIO
+                }
+                cs.endText()
+            }
+        }
     }
 
     private fun appendStrokesToPage(
@@ -101,7 +153,18 @@ class PdfBoxVectorFlattener(private val context: Context) {
                 }
                 cs.setLineWidth(lineWidth.coerceAtLeast(0.5f))
 
-                if (samples.size == 1) {
+                // A path has a single width, so ink of changing width becomes many round-capped lines.
+                val isDrawn = VariableWidthInk.draw(stroke) { x0, y0, x1, y1, width ->
+                    val from = toPdfUserSpace(x0, y0, cropBox.lowerLeftX, cropBox.lowerLeftY, cropBox.upperRightX, cropBox.upperRightY, rotation)
+                    val to = toPdfUserSpace(x1, y1, cropBox.lowerLeftX, cropBox.lowerLeftY, cropBox.upperRightX, cropBox.upperRightY, rotation)
+                    cs.setLineWidth(width)
+                    cs.moveTo(from.xPt, from.yPt)
+                    cs.lineTo(to.xPt, to.yPt)
+                    cs.stroke()
+                }
+                if (isDrawn) {
+                    // Nothing left to do.
+                } else if (samples.size == 1) {
                     val p = toPdfUserSpace(samples[0].xPt, samples[0].yPt, cropBox.lowerLeftX, cropBox.lowerLeftY, cropBox.upperRightX, cropBox.upperRightY, rotation)
                     cs.moveTo(p.xPt, p.yPt)
                     cs.lineTo(p.xPt + 0.1f, p.yPt)
@@ -142,6 +205,41 @@ class PdfBoxVectorFlattener(private val context: Context) {
     }
 
     internal companion object {
+        private const val UNICODE_FONT_ASSET = "com/tom_roush/pdfbox/resources/ttf/LiberationSans-Regular.ttf"
+        private const val TEXT_ASCENT_RATIO = 0.93f
+        private const val TEXT_LINE_RATIO = 1.17f
+
+        /** Greedy word wrap; characters missing from [font] become '?' instead of failing the export. */
+        fun wrapText(text: String, font: PDFont, fontSizePt: Float, widthPt: Float): List<String> {
+            fun width(value: String) = font.getStringWidth(value) / 1000f * fontSizePt
+            val lines = ArrayList<String>()
+            for (paragraph in text.replace("\t", "    ").lines()) {
+                val safe = buildString {
+                    paragraph.codePoints().forEach { cp ->
+                        val s = String(Character.toChars(cp))
+                        append(if (runCatching { font.encode(s) }.isSuccess) s else "?")
+                    }
+                }
+                var line = ""
+                for (word in safe.split(' ')) {
+                    val candidate = if (line.isEmpty()) word else "$line $word"
+                    if (line.isNotEmpty() && width(candidate) > widthPt) {
+                        lines.add(line)
+                        line = word
+                    } else {
+                        line = candidate
+                    }
+                    while (width(line) > widthPt && line.length > 1) {
+                        val fit = (line.length - 1 downTo 1).first { it == 1 || width(line.take(it)) <= widthPt }
+                        lines.add(line.take(fit))
+                        line = line.drop(fit)
+                    }
+                }
+                lines.add(line)
+            }
+            return lines
+        }
+
         /**
          * Converts canonical top-left post-rotation 72-DPI display coordinates `(xPt, yPt)`
          * into raw PDF bottom-left `/CropBox` user-space coordinates.

@@ -4,6 +4,11 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/** Room schema version; the backup manifest records it to refuse archives from newer builds. */
+const val FLEXNOTE_SCHEMA_VERSION = 4
 
 @Database(
     entities = [
@@ -11,17 +16,56 @@ import androidx.room.RoomDatabase
         StrokeEntity::class,
         NotebookEntity::class,
         NoteBlockEntity::class,
+        BookmarkEntity::class,
+        TextBoxEntity::class,
     ],
-    version = 1,
+    version = FLEXNOTE_SCHEMA_VERSION,
     exportSchema = false,
 )
 abstract class FlexNoteDatabase : RoomDatabase() {
     abstract fun documentDao(): DocumentDao
     abstract fun strokeDao(): StrokeDao
     abstract fun notebookDao(): NotebookDao
+    abstract fun pageExtrasDao(): PageExtrasDao
 
     companion object {
-        private const val DATABASE_NAME = "flexnote.db"
+        const val DATABASE_NAME = "flexnote.db"
+
+        /** Adds library metadata, bookmarks and text boxes without touching existing rows. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE documents ADD COLUMN isNotebook INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE documents ADD COLUMN folderName TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS bookmarks (documentId TEXT NOT NULL, pageIndex INTEGER NOT NULL, " +
+                        "createdAtEpochMs INTEGER NOT NULL, PRIMARY KEY(documentId, pageIndex))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS text_boxes (textBoxId TEXT NOT NULL, documentId TEXT NOT NULL, " +
+                        "pageIndex INTEGER NOT NULL, leftPt REAL NOT NULL, topPt REAL NOT NULL, widthPt REAL NOT NULL, " +
+                        "text TEXT NOT NULL, fontSizePt REAL NOT NULL, colorArgb INTEGER NOT NULL, " +
+                        "createdAtEpochMs INTEGER NOT NULL, PRIMARY KEY(textBoxId))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_text_boxes_documentId_pageIndex ON text_boxes (documentId, pageIndex)",
+                )
+            }
+        }
+
+        /** Lets a document remember the notebook opened beside it. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE documents ADD COLUMN noteDocumentId TEXT")
+            }
+        }
+
+        /** Library favourites and the cached source file size. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE documents ADD COLUMN isFavorite INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE documents ADD COLUMN fileSizeBytes INTEGER NOT NULL DEFAULT 0")
+            }
+        }
 
         @Volatile
         private var instance: FlexNoteDatabase? = null
@@ -32,7 +76,7 @@ abstract class FlexNoteDatabase : RoomDatabase() {
                     context.applicationContext,
                     FlexNoteDatabase::class.java,
                     DATABASE_NAME,
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
         }
     }

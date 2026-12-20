@@ -81,4 +81,25 @@ class StylusDisambiguatorTest {
         )
         assertEquals(DisambiguationDecision.RejectPalm("palm_touch_major"), decision)
     }
+
+    @Test
+    fun stylusPointerUpReleasesFingerInputAfterCooldown() {
+        val d = StylusDisambiguator(palmCooldownMs = 180L)
+        d.classify(PointerPacket(PointerAction.POINTER_DOWN, ToolKind.STYLUS, 1, 100L, 0f, 0f, pointerCount = 2))
+        d.classify(PointerPacket(PointerAction.POINTER_UP, ToolKind.STYLUS, 1, 200L, 0f, 0f, pointerCount = 2))
+
+        val finger = d.classify(PointerPacket(PointerAction.DOWN, ToolKind.FINGER, 0, 1_000L, 0f, 0f))
+        assertEquals(DisambiguationDecision.RouteFinger, finger)
+    }
+
+    @Test
+    fun lostHoverExitDoesNotBlockFingersForever() {
+        val d = StylusDisambiguator(palmCooldownMs = 180L)
+        d.classify(PointerPacket(PointerAction.HOVER_MOVE, ToolKind.STYLUS, 0, 100L, 0f, 0f))
+
+        val during = d.classify(PointerPacket(PointerAction.DOWN, ToolKind.FINGER, 0, 600L, 0f, 0f))
+        assertTrue(during is DisambiguationDecision.RejectPalm)
+        val later = d.classify(PointerPacket(PointerAction.DOWN, ToolKind.FINGER, 0, 5_000L, 0f, 0f))
+        assertEquals(DisambiguationDecision.RouteFinger, later)
+    }
 }

@@ -29,10 +29,10 @@ class UndoRedoCommandStackTest {
     @Test
     fun undoRedoAndBranchTruncationBehaveDeterministically() {
         val stack = UndoRedoCommandStack(maxDepth = 3)
-        val c1 = StrokeCommand.AddStroke(sampleStroke("s1"))
-        val c2 = StrokeCommand.AddStroke(sampleStroke("s2"))
-        val c3 = StrokeCommand.AddStroke(sampleStroke("s3"))
-        val c4 = StrokeCommand.AddStroke(sampleStroke("s4"))
+        val c1 = PageCommand.ChangeStrokes(0, removed = emptyList(), added = listOf(sampleStroke("s1")))
+        val c2 = PageCommand.ChangeStrokes(0, removed = emptyList(), added = listOf(sampleStroke("s2")))
+        val c3 = PageCommand.ChangeStrokes(0, removed = emptyList(), added = listOf(sampleStroke("s3")))
+        val c4 = PageCommand.ChangeStrokes(0, removed = emptyList(), added = listOf(sampleStroke("s4")))
 
         stack.record(c1)
         stack.record(c2)
@@ -51,7 +51,7 @@ class UndoRedoCommandStackTest {
         assertEquals(1, stack.state.value.redoDepth)
 
         // New mutation clears redo branch.
-        val c5 = StrokeCommand.AddStroke(sampleStroke("s5"))
+        val c5 = PageCommand.ChangeStrokes(0, removed = emptyList(), added = listOf(sampleStroke("s5")))
         stack.record(c5)
         assertFalse(stack.canRedo)
         assertNull(stack.redo())

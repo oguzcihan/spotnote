@@ -97,4 +97,43 @@ class StylusShortcutResolverTest {
         assertTrue(resolver.onKeyDown(keyCode = 149, repeatCount = 1, eventTimeMs = 110L).isEmpty())
         assertEquals(listOf(ShortcutEffect.TriggerUndo), resolver.onKeyDown(keyCode = 149, repeatCount = 0, eventTimeMs = 120L))
     }
+
+    @Test
+    fun heldSqueezeErasesTemporarilyAndIgnoresKeyRepeats() {
+        val resolver = StylusShortcutResolver(configProvider = { StylusShortcutConfig() })
+        val squeeze = FocusPenGesture.SQUEEZE.keyCode
+        assertEquals(
+            listOf(ShortcutEffect.SwitchTool(DrawingTool.ERASER, isMomentary = true)),
+            resolver.onKeyDown(squeeze, 0, 100L),
+        )
+        assertTrue(resolver.onKeyDown(squeeze, 1, 150L).isEmpty())
+        // Erasing during a hold shorter than a click must still end with the release.
+        resolver.onStylusPacket(PointerPacket(PointerAction.DOWN, ToolKind.STYLUS, 1, 160L, 1f, 1f))
+        assertEquals(
+            listOf(ShortcutEffect.SwitchTool(DrawingTool.PEN, isMomentary = false)),
+            resolver.onKeyUp(squeeze, 260L),
+        )
+    }
+
+    @Test
+    fun losingFocusEndsASqueezeWhoseKeyUpNeverArrives() {
+        val resolver = StylusShortcutResolver(configProvider = { StylusShortcutConfig() })
+        resolver.onKeyDown(FocusPenGesture.SQUEEZE.keyCode, 0, 100L)
+        assertEquals(
+            listOf(ShortcutEffect.SwitchTool(DrawingTool.PEN, isMomentary = false)),
+            resolver.releaseHeldKeys(),
+        )
+        assertTrue(resolver.releaseHeldKeys().isEmpty())
+    }
+
+    @Test
+    fun barrelSlidesStepTheSizeAndACapturedKeyWins() {
+        var config = StylusShortcutConfig()
+        val resolver = StylusShortcutResolver(configProvider = { config })
+        val up = FocusPenGesture.SLIDE_UP.keyCode
+        assertEquals(listOf(ShortcutEffect.StepStrokeSize(1)), resolver.onKeyDown(up, 0, 1L))
+        resolver.onKeyUp(up, 2L)
+        config = config.copy(customKeyCode = up, customKeyAction = StylusShortcutAction.REDO)
+        assertEquals(listOf(ShortcutEffect.TriggerRedo), resolver.onKeyDown(up, 0, 3L))
+    }
 }

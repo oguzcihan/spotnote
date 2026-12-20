@@ -2,17 +2,16 @@ package com.flexnote.ui.reader
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.view.View
+import androidx.core.graphics.withMatrix
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import com.flexnote.core.domain.model.DrawingTool
+import com.flexnote.core.domain.model.PageTone
 import com.flexnote.core.domain.model.VectorStrokeRecord
+import com.flexnote.ui.ink.AnnotationPainter
 import com.flexnote.ui.ink.InkStrokeMapper
 
 /**
@@ -20,35 +19,51 @@ import com.flexnote.ui.ink.InkStrokeMapper
  * exact same [pdfToViewMatrix] as the PDF bitmap and wet `InProgressStrokesView` layers.
  *
  * Uses `androidx.ink`'s [CanvasStrokeRenderer] when native `libink.so` is available (Android devices)
- * and gracefully falls back to hardware-accelerated [Path] rendering inside host JVM Robolectric tests.
+ * and gracefully falls back to [AnnotationPainter] rendering inside host JVM Robolectric tests.
  */
 class DryStrokesCanvasView(context: Context) : View(context) {
 
     private val pdfToViewMatrix = Matrix()
     private val strokes = ArrayList<Pair<VectorStrokeRecord, Stroke?>>()
-    private val fallbackPath = Path()
-    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val multiplyXfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+    private var draggedIds: Set<String> = emptySet()
+    private val dragMatrix = Matrix()
+    private var pageWidthPt = 0f
+    private var pageHeightPt = 0f
+    private val pageClip = RectF()
+    private var revealedMaskIds: Set<String> = emptySet()
+    private val fallbackPainter = AnnotationPainter()
+    private var tone = PageTone.NONE
 
     private val renderer: CanvasStrokeRenderer? = runCatching {
         CanvasStrokeRenderer.create()
     }.getOrNull()
 
     fun setStrokes(records: List<VectorStrokeRecord>) {
-        // Reuse already-built native Stroke instances when strokeId matches to avoid JNI churn.
-        val existingById = strokes.associate { (rec, ink) -> rec.strokeId to ink }
+        // Reuse native Stroke instances to avoid JNI churn. The record itself must match, because
+        // moving or recoloring a stroke keeps its ID.
+        val existingById = strokes.associateBy { (rec, _) -> rec.strokeId }
         strokes.clear()
         for (record in records.sortedWith(compareBy({ it.zIndex }, { it.createdAtEpochMs }))) {
-            val ink = existingById[record.strokeId] ?: if (renderer != null) {
-                runCatching { InkStrokeMapper.toInkStroke(record) }.getOrNull()
+            val existing = existingById[record.strokeId]?.takeIf { it.first === record }?.second
+            val ink = existing ?: if (renderer != null) {
+                runCatching { InkStrokeMapper.toInkStroke(record, tone) }.getOrNull()
             } else {
                 null
             }
             strokes.add(record to ink)
+        }
+        invalidate()
+    }
+
+    /** Native strokes carry their display colour, so a new tone rebuilds them all. */
+    fun setTone(newTone: PageTone) {
+        if (tone == newTone) return
+        tone = newTone
+        if (renderer != null) {
+            for (i in strokes.indices) {
+                val record = strokes[i].first
+                strokes[i] = record to runCatching { InkStrokeMapper.toInkStroke(record, newTone) }.getOrNull()
+            }
         }
         invalidate()
     }
@@ -64,6 +79,31 @@ class DryStrokesCanvasView(context: Context) : View(context) {
         if (removed) invalidate()
     }
 
+    /** Previews a lasso move without rebuilding native strokes on every frame. */
+    fun setDrag(ids: Set<String>, dxPt: Float, dyPt: Float) {
+        draggedIds = ids
+        dragMatrix.set(pdfToViewMatrix)
+        dragMatrix.preTranslate(dxPt, dyPt)
+        invalidate()
+    }
+
+    /** Ink is clipped to the page, matching what an exported PDF shows. */
+    fun setPageSize(widthPt: Float, heightPt: Float) {
+        if (pageWidthPt == widthPt && pageHeightPt == heightPt) return
+        pageWidthPt = widthPt
+        pageHeightPt = heightPt
+        invalidate()
+    }
+
+    fun setRevealedMasks(ids: Set<String>) {
+        if (revealedMaskIds == ids) return
+        revealedMaskIds = ids
+        invalidate()
+    }
+
+    /** Visible for tests: IDs currently drawn, in draw order. */
+    internal fun strokeIds(): List<String> = strokes.map { it.first.strokeId }
+
     fun applyPdfToViewMatrix(values: FloatArray) {
         pdfToViewMatrix.setValues(values)
         invalidate()
@@ -76,44 +116,31 @@ class DryStrokesCanvasView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val inkRenderer = renderer
-        for ((record, inkStroke) in strokes) {
-            if (inkRenderer != null && inkStroke != null) {
-                inkRenderer.draw(canvas, inkStroke, pdfToViewMatrix)
-            } else {
-                drawFallbackPath(canvas, record)
+        pageClip.set(0f, 0f, pageWidthPt, pageHeightPt)
+        pdfToViewMatrix.mapRect(pageClip)
+        canvas.clipRect(pageClip)
+        // Tape always covers the ink below it, whichever was drawn first.
+        for (maskPass in listOf(false, true)) {
+            for ((record, inkStroke) in strokes) {
+                if ((record.style.tool == DrawingTool.MASK) != maskPass) continue
+                val matrix = if (record.strokeId in draggedIds) dragMatrix else pdfToViewMatrix
+                // The ink renderer only uses the matrix for anti-aliasing: it expects a canvas that
+                // already carries the same transform.
+                canvas.withMatrix(matrix) {
+                    if (record.strokeId in revealedMaskIds) {
+                        fallbackPainter.drawStroke(this, record, REVEALED_MASK_OPACITY, tone)
+                    } else if (inkRenderer != null && inkStroke != null) {
+                        inkRenderer.draw(this, inkStroke, matrix)
+                    } else {
+                        fallbackPainter.drawStroke(this, record, tone = tone)
+                    }
+                }
             }
         }
     }
 
-    private fun drawFallbackPath(canvas: Canvas, record: VectorStrokeRecord) {
-        val samples = record.samples
-        if (samples.isEmpty()) return
-
-        fallbackPath.reset()
-        fallbackPath.moveTo(samples[0].xPt, samples[0].yPt)
-        if (samples.size == 1) {
-            fallbackPath.lineTo(samples[0].xPt + 0.1f, samples[0].yPt)
-        } else {
-            for (i in 1 until samples.size) {
-                fallbackPath.lineTo(samples[i].xPt, samples[i].yPt)
-            }
-        }
-        fallbackPath.transform(pdfToViewMatrix)
-
-        val alphaFromColor = Color.alpha(record.style.colorArgb) / 255f
-        val effectiveAlpha = (record.style.opacity * alphaFromColor * 255f).toInt().coerceIn(20, 255)
-        fallbackPaint.color = Color.argb(
-            effectiveAlpha,
-            Color.red(record.style.colorArgb),
-            Color.green(record.style.colorArgb),
-            Color.blue(record.style.colorArgb),
-        )
-        fallbackPaint.xfermode = if (record.style.tool == DrawingTool.HIGHLIGHTER) multiplyXfermode else null
-
-        val matrixValues = FloatArray(9)
-        pdfToViewMatrix.getValues(matrixValues)
-        val scale = matrixValues[Matrix.MSCALE_X].coerceAtLeast(0.01f)
-        fallbackPaint.strokeWidth = (record.style.sizePt * scale).coerceAtLeast(1f)
-        canvas.drawPath(fallbackPath, fallbackPaint)
+    private companion object {
+        /** A faint outline keeps revealed tape discoverable so it can be closed again. */
+        const val REVEALED_MASK_OPACITY = 0.18f
     }
 }

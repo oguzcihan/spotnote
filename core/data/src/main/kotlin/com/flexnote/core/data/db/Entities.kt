@@ -13,6 +13,42 @@ data class DocumentEntity(
     val pageCount: Int,
     val lastPageIndex: Int,
     val updatedAtEpochMs: Long,
+    @ColumnInfo(defaultValue = "0")
+    val isNotebook: Boolean = false,
+    @ColumnInfo(defaultValue = "")
+    val folderName: String = "",
+    val noteDocumentId: String? = null,
+    @ColumnInfo(defaultValue = "0")
+    val isFavorite: Boolean = false,
+    /** Cached source size in bytes; 0 means unknown. */
+    @ColumnInfo(defaultValue = "0")
+    val fileSizeBytes: Long = 0,
+)
+
+@Entity(tableName = "bookmarks", primaryKeys = ["documentId", "pageIndex"])
+data class BookmarkEntity(
+    val documentId: String,
+    val pageIndex: Int,
+    val createdAtEpochMs: Long,
+)
+
+@Entity(
+    tableName = "text_boxes",
+    indices = [
+        Index(value = ["documentId", "pageIndex"]),
+    ],
+)
+data class TextBoxEntity(
+    @PrimaryKey val textBoxId: String,
+    val documentId: String,
+    val pageIndex: Int,
+    val leftPt: Float,
+    val topPt: Float,
+    val widthPt: Float,
+    val text: String,
+    val fontSizePt: Float,
+    val colorArgb: Int,
+    val createdAtEpochMs: Long,
 )
 
 /**

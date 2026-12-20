@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import java.io.File
 import java.io.InputStream
@@ -42,6 +43,21 @@ class SafDocumentManager(private val context: Context) {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "document.pdf"
     }
 
+    /** Size in bytes from metadata only (never reads content); null when the provider does not report it. */
+    fun querySizeBytes(uri: Uri): Long? {
+        if (uri.scheme == "file") {
+            val file = File(uri.path ?: return null)
+            return if (file.isFile) file.length() else null
+        }
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (index < 0 || cursor.isNull(index)) null else cursor.getLong(index).takeIf { it >= 0 }
+            }
+        }.getOrNull()
+    }
+
     fun openReadOnlyFileDescriptor(uri: Uri): ParcelFileDescriptor {
         return when (uri.scheme) {
             "file" -> ParcelFileDescriptor.open(File(requireNotNull(uri.path)), ParcelFileDescriptor.MODE_READ_ONLY)
@@ -63,9 +79,16 @@ class SafDocumentManager(private val context: Context) {
     fun openOutputStream(uri: Uri): OutputStream {
         return when (uri.scheme) {
             "file" -> File(requireNotNull(uri.path)).outputStream()
-            else -> requireNotNull(context.contentResolver.openOutputStream(uri, "w")) {
+            else -> requireNotNull(context.contentResolver.openOutputStream(uri, "wt")) {
                 "Unable to open OutputStream for $uri"
             }
+        }
+    }
+
+    /** Removes a half-written destination file; best effort, providers may refuse. */
+    fun deleteQuietly(uri: Uri) {
+        runCatching {
+            if (uri.scheme == "file") File(requireNotNull(uri.path)).delete() else DocumentsContract.deleteDocument(context.contentResolver, uri)
         }
     }
 

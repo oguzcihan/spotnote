@@ -4,10 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
+import com.flexnote.core.domain.model.PageTone
 import com.flexnote.core.domain.model.PdfRect
 
 /**
@@ -18,6 +21,8 @@ import com.flexnote.core.domain.model.PdfRect
 class PdfBitmapLayerView(context: Context) : View(context) {
 
     private var pageBitmap: Bitmap? = null
+    private var detailBitmap: Bitmap? = null
+    private var detailRectPt: PdfRect? = null
     private var pageWidthPt: Float = 595f
     private var pageHeightPt: Float = 842f
 
@@ -30,7 +35,7 @@ class PdfBitmapLayerView(context: Context) : View(context) {
         style = Paint.Style.FILL
     }
     private val paperBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(203, 213, 225)
+        color = PAPER_BORDER
         style = Paint.Style.STROKE
         strokeWidth = 2f
     }
@@ -48,11 +53,35 @@ class PdfBitmapLayerView(context: Context) : View(context) {
     }
 
     private val tempRect = RectF()
+    private var tone = PageTone.NONE
+
+    private companion object {
+        val PAPER_BORDER = Color.rgb(203, 213, 225)
+    }
+
+    /** Filters the page bitmap and detail tile and tones the paper to match; nothing is re-rendered. */
+    fun setTone(tone: PageTone) {
+        if (this.tone == tone) return
+        this.tone = tone
+        val matrix = tone.bitmapMatrix
+        bitmapPaint.colorFilter = matrix?.let { ColorMatrixColorFilter(ColorMatrix(it)) }
+        paperShadowPaint.color = tone.paper(Color.WHITE)
+        paperBorderPaint.color = tone.paper(PAPER_BORDER)
+        invalidate()
+    }
 
     fun setPageBitmap(bitmap: Bitmap?, widthPt: Float, heightPt: Float) {
         pageBitmap = bitmap
         pageWidthPt = widthPt.coerceAtLeast(1f)
         pageHeightPt = heightPt.coerceAtLeast(1f)
+        invalidate()
+    }
+
+    /** Sharp patch drawn over the base bitmap for the region visible after zooming. */
+    fun setDetailTile(bitmap: Bitmap?, rectPt: PdfRect?) {
+        if (detailBitmap === bitmap && detailRectPt == rectPt) return
+        detailBitmap = bitmap
+        detailRectPt = rectPt
         invalidate()
     }
 
@@ -88,6 +117,15 @@ class PdfBitmapLayerView(context: Context) : View(context) {
             canvas.drawBitmap(bmp, bitmapDrawMatrix, bitmapPaint)
         }
         canvas.drawRect(tempRect, paperBorderPaint)
+
+        val tile = detailBitmap
+        val tileRect = detailRectPt
+        if (tile != null && tileRect != null && !tile.isRecycled) {
+            bitmapDrawMatrix.setScale(tileRect.widthPt / tile.width, tileRect.heightPt / tile.height)
+            bitmapDrawMatrix.postTranslate(tileRect.leftPt, tileRect.topPt)
+            bitmapDrawMatrix.postConcat(pdfToViewMatrix)
+            canvas.drawBitmap(tile, bitmapDrawMatrix, bitmapPaint)
+        }
 
         val hl = highlightRectPt
         if (hl != null && highlightAlpha > 0.01f) {

@@ -19,6 +19,9 @@ object SamplePdfGenerator {
 
     private const val SAMPLE_FILE_NAME = "flexnote_sample_study_guide.pdf"
 
+    /** False only before the first launch, so a sample removed by the user never comes back. */
+    fun exists(context: Context): Boolean = File(context.filesDir, "samples/$SAMPLE_FILE_NAME").exists()
+
     suspend fun ensureSamplePdf(context: Context): File = withContext(Dispatchers.IO) {
         PdfBoxInitializer.ensureInitialized(context)
         val dir = File(context.filesDir, "samples").apply { mkdirs() }

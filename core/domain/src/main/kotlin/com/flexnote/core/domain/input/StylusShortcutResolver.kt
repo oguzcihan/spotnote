@@ -29,8 +29,9 @@ class StylusShortcutResolver(
     private var momentaryReturnTool: DrawingTool? = null
     private var momentarySourceButton: Int = 0
 
-    private var customKeyPressed = false
-    private var customKeyPressTimeMs = 0L
+    private class HeldKey(val pressTimeMs: Long, var drewWhileHeld: Boolean = false)
+
+    private val heldKeys = HashMap<Int, HeldKey>()
 
     fun syncActiveTool(tool: DrawingTool) {
         if (tool != activeTool) {
@@ -73,6 +74,8 @@ class StylusShortcutResolver(
         val isContact = packet.action == PointerAction.DOWN ||
             packet.action == PointerAction.MOVE ||
             packet.action == PointerAction.POINTER_DOWN
+
+        if (isContact) heldKeys.values.forEach { it.drewWhileHeld = true }
 
         // 2. Primary button edges.
         if (primaryPressed && !previousPrimaryPressed) {
@@ -131,43 +134,47 @@ class StylusShortcutResolver(
     fun onKeyDown(keyCode: Int, repeatCount: Int, eventTimeMs: Long): List<ShortcutEffect> {
         if (repeatCount > 0) return emptyList()
         val config = configProvider()
-        val mapped = config.customKeyCode ?: return emptyList()
-        if (keyCode != mapped || customKeyPressed) return emptyList()
+        val action = config.actionForKey(keyCode) ?: return emptyList()
+        if (keyCode in heldKeys) return emptyList()
 
-        customKeyPressed = true
-        customKeyPressTimeMs = eventTimeMs
+        heldKeys[keyCode] = HeldKey(eventTimeMs)
         val effects = mutableListOf<ShortcutEffect>()
-        handleActionPress(
-            action = config.customKeyAction,
-            eraserMode = config.eraserMode,
-            sourceButton = BUTTON_CUSTOM_KEY,
-            effects = effects,
-        )
+        handleActionPress(action, config.eraserMode, sourceForKey(keyCode), effects)
         return effects
     }
 
     fun onKeyUp(keyCode: Int, eventTimeMs: Long): List<ShortcutEffect> {
+        val held = heldKeys.remove(keyCode) ?: return emptyList()
         val config = configProvider()
-        val mapped = config.customKeyCode ?: return emptyList()
-        if (keyCode != mapped || !customKeyPressed) return emptyList()
-
-        customKeyPressed = false
         val effects = mutableListOf<ShortcutEffect>()
         handleActionRelease(
-            action = config.customKeyAction,
+            action = config.actionForKey(keyCode) ?: return emptyList(),
             eraserMode = config.eraserMode,
-            sourceButton = BUTTON_CUSTOM_KEY,
-            heldDurationMs = eventTimeMs - customKeyPressTimeMs,
-            drewWhileHeld = false,
+            sourceButton = sourceForKey(keyCode),
+            heldDurationMs = eventTimeMs - held.pressTimeMs,
+            drewWhileHeld = held.drewWhileHeld,
             effects = effects,
         )
         return effects
     }
 
+    /** True while [keyCode] is held for an action, including its auto-repeats. */
+    fun isKeyHeld(keyCode: Int): Boolean = keyCode in heldKeys
+
+    /**
+     * Ends every held key as a long hold. Needed when the window loses focus, because the key-up
+     * then goes elsewhere and a temporary eraser would never end.
+     */
+    fun releaseHeldKeys(): List<ShortcutEffect> =
+        heldKeys.keys.toList().flatMap { onKeyUp(it, eventTimeMs = Long.MAX_VALUE) }
+
+    /** Negative, so a key can never collide with the button masks. */
+    private fun sourceForKey(keyCode: Int): Int = -keyCode - 1
+
     fun reset() {
         previousPrimaryPressed = false
         previousSecondaryPressed = false
-        customKeyPressed = false
+        heldKeys.clear()
         tailEraserActive = false
         momentaryReturnTool = null
         momentarySourceButton = 0
@@ -204,6 +211,9 @@ class StylusShortcutResolver(
             StylusShortcutAction.UNDO -> {
                 effects.add(ShortcutEffect.TriggerUndo)
             }
+            StylusShortcutAction.REDO -> effects.add(ShortcutEffect.TriggerRedo)
+            StylusShortcutAction.THICKER_STROKE -> effects.add(ShortcutEffect.StepStrokeSize(1))
+            StylusShortcutAction.THINNER_STROKE -> effects.add(ShortcutEffect.StepStrokeSize(-1))
             StylusShortcutAction.CAPTURE_EXCERPT -> {
                 val target = if (activeTool == DrawingTool.EXCERPT_SELECT) lastNonEraserTool else DrawingTool.EXCERPT_SELECT
                 setTool(target, isMomentary = false, effects = effects)
@@ -261,7 +271,6 @@ class StylusShortcutResolver(
         // Matches android.view.MotionEvent.BUTTON_STYLUS_PRIMARY / SECONDARY constants.
         const val BUTTON_STYLUS_PRIMARY = 32
         const val BUTTON_STYLUS_SECONDARY = 64
-        const val BUTTON_CUSTOM_KEY = -1001
         const val DEFAULT_HOVER_CLICK_MS = 280L
     }
 }

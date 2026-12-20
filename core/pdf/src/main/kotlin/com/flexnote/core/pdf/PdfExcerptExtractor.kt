@@ -2,6 +2,7 @@ package com.flexnote.core.pdf
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.RectF
 import com.flexnote.core.domain.model.PdfRect
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -24,10 +25,12 @@ class PdfExcerptExtractor(private val context: Context) {
 
     suspend fun extractExcerpt(
         blockId: String,
+        documentId: String,
         sourcePdfStream: InputStream,
         pageIndex: Int,
         regionPt: PdfRect,
         rendererEngine: PdfRendererEngine? = null,
+        drawAnnotations: ((Canvas) -> Unit)? = null,
     ): ExtractedExcerpt = withContext(Dispatchers.IO) {
         PdfBoxInitializer.ensureInitialized(context)
 
@@ -37,7 +40,12 @@ class PdfExcerptExtractor(private val context: Context) {
                 if (pageIndex !in 0 until doc.numberOfPages) return@use null
                 val page = doc.getPage(pageIndex)
                 val cropBox = page.cropBox
-                val clamped = normalized.clampToPage(cropBox.width, cropBox.height)
+                // Regions use display coordinates, so a quarter turn swaps the page dimensions.
+                val isQuarterTurn = page.rotation % 180 != 0
+                val clamped = normalized.clampToPage(
+                    if (isQuarterTurn) cropBox.height else cropBox.width,
+                    if (isQuarterTurn) cropBox.width else cropBox.height,
+                )
                 val stripper = PDFTextStripperByArea().apply {
                     sortByPosition = true
                     addRegion(
@@ -55,7 +63,9 @@ class PdfExcerptExtractor(private val context: Context) {
 
         val snapshotFile = rendererEngine?.let { engine ->
             runCatching {
-                val bitmap = engine.renderRegionBitmap(pageIndex, normalized, scaleFactor = 2.0f)
+                val bitmap = engine.renderRegionBitmap(
+                    documentId, pageIndex, normalized, scaleFactor = 2.0f, drawAnnotations = drawAnnotations,
+                )
                 val dir = File(context.filesDir, "excerpts").apply { mkdirs() }
                 val outFile = File(dir, "$blockId.png")
                 outFile.outputStream().use { out ->

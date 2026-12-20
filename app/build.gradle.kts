@@ -39,6 +39,9 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Compose binds a process-wide frame dispatcher to the first test's looper, so every class that
+        // composes the workspace needs its own JVM.
+        unitTests.all { it.forkEvery = 1 }
     }
 }
 

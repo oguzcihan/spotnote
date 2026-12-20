@@ -1,17 +1,41 @@
 package com.flexnote
 
+import android.annotation.SuppressLint
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.util.Log
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.flexnote.core.data.preferences.ThemeMode
+import com.flexnote.core.domain.backup.BackupFormat
+import com.flexnote.ui.pen.FocusPenBridge
+import com.flexnote.ui.pen.FocusPenPosture
+import com.flexnote.ui.pen.PenCalibration
+import com.flexnote.ui.pen.PenDiagnostics
 import com.flexnote.ui.state.WorkspaceViewModel
 import com.flexnote.ui.theme.FlexNoteTheme
+import com.flexnote.ui.theme.isDark
+import com.flexnote.ui.theme.windowBackgroundArgb
 import com.flexnote.ui.workspace.WorkspaceSplitScreen
+import kotlinx.coroutines.launch
 
 /**
  * Single-activity host forwarding hardware stylus `KeyEvent`s (for OEM/HyperOS active pens)
@@ -20,14 +44,27 @@ import com.flexnote.ui.workspace.WorkspaceSplitScreen
 class MainActivity : ComponentActivity() {
 
     private val viewModel: WorkspaceViewModel by viewModels()
+    private val focusPenBridge by lazy { FocusPenBridge(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyWindowTheme(isDarkOutsideCompose(viewModel.uiState.value.themeMode))
         requestHighRefreshRateIfAvailable()
+        lifecycleScope.launch {
+            (application as FlexNoteApplication).stylusPreferencesRepository.calibratedFullPressure.collect {
+                PenCalibration.fullPressure = it
+            }
+        }
 
         setContent {
-            FlexNoteTheme {
-                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val isDark = uiState.themeMode.isDark()
+            DisposableEffect(isDark) {
+                applyWindowTheme(isDark)
+                onDispose {}
+            }
+            FlexNoteTheme(darkTheme = isDark) {
+                LaunchedEffect(uiState.isFullscreen) { setSystemBarsVisible(!uiState.isFullscreen) }
 
                 val openPdfLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument(),
@@ -41,6 +78,18 @@ class MainActivity : ComponentActivity() {
                     if (uri != null) viewModel.exportFlattenedPdf(uri)
                 }
 
+                val backupLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument("application/zip"),
+                ) { uri ->
+                    if (uri != null) viewModel.backupLibrary(uri)
+                }
+
+                val restoreLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri != null) viewModel.prepareRestore(uri)
+                }
+
                 WorkspaceSplitScreen(
                     uiState = uiState,
                     viewModel = viewModel,
@@ -51,32 +100,115 @@ class MainActivity : ComponentActivity() {
                             ?: "flexnote_export"
                         exportPdfLauncher.launch("${baseName}_annotated.pdf")
                     },
+                    onRequestBackup = { backupLauncher.launch(BackupFormat.defaultFileName(System.currentTimeMillis())) },
+                    onRequestRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                 )
             }
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (viewModel.onHardwareKeyDown(keyCode, event.repeatCount, event.eventTime)) {
-            return true
+    /** Status bar icons and the window behind Compose follow the app theme, not only the system's. */
+    private fun applyWindowTheme(isDark: Boolean) {
+        val bars = if (isDark) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         }
-        return super.onKeyDown(keyCode, event)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        window.setBackgroundDrawable(ColorDrawable(windowBackgroundArgb(isDark)))
     }
 
-    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (viewModel.onHardwareKeyUp(keyCode, event.eventTime)) {
-            return true
-        }
-        return super.onKeyUp(keyCode, event)
+    private fun isDarkOutsideCompose(mode: ThemeMode): Boolean = when (mode) {
+        ThemeMode.SYSTEM ->
+            resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
     }
 
+    // Started rather than resumed: in multi-window another window taking focus pauses this one,
+    // and the pen gestures must keep working while it stays visible.
+    override fun onStart() {
+        super.onStart()
+        focusPenBridge.connect()
+    }
+
+    override fun onStop() {
+        focusPenBridge.disconnect()
+        super.onStop()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) viewModel.onHardwareKeysInterrupted() else publishRefreshRate()
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        FocusPenPosture.onMotionEvent(event) || super.dispatchGenericMotionEvent(event)
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        FocusPenPosture.onMotionEvent(event) || super.dispatchTouchEvent(event)
+
+    /** Pen buttons arrive as key events and must win over whichever view has focus. */
+    @SuppressLint("RestrictedApi") // Public Activity API; androidx only restricts its own override.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handled = when (event.action) {
+            KeyEvent.ACTION_DOWN -> viewModel.onHardwareKeyDown(event.keyCode, event.repeatCount, event.eventTime)
+            KeyEvent.ACTION_UP -> viewModel.onHardwareKeyUp(event.keyCode, event.eventTime)
+            else -> false
+        }
+        // A pen gesture that was acted on (tool switch and the like) is confirmed in the hand.
+        if (handled && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            window.decorView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        }
+        // A focused text field gets the first chance at Ctrl shortcuts such as its own undo.
+        return handled || super.dispatchKeyEvent(event) || handleKeyboardShortcut(event)
+    }
+
+    private fun handleKeyboardShortcut(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN || !event.isCtrlPressed) return false
+        if (viewModel.uiState.value.isLibraryOpen) return false
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_Z -> if (event.isShiftPressed) viewModel.redo() else viewModel.undo()
+            KeyEvent.KEYCODE_Y -> viewModel.redo()
+            KeyEvent.KEYCODE_F -> viewModel.openSearch()
+            else -> return false
+        }
+        return true
+    }
+
+    private fun setSystemBarsVisible(visible: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (visible) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    /**
+     * Asks for the fastest mode that keeps the current resolution: another resolution would make
+     * the whole UI re-layout and the pen coordinates change meaning.
+     */
     private fun requestHighRefreshRateIfAvailable() {
         val currentDisplay = display ?: return
-        val maxMode = currentDisplay.supportedModes.maxByOrNull { it.refreshRate } ?: return
-        if (maxMode.refreshRate >= 90f) {
+        val current = currentDisplay.mode
+        val best = currentDisplay.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        if (best.refreshRate >= 90f) {
             window.attributes = window.attributes.apply {
-                preferredDisplayModeId = maxMode.modeId
+                preferredDisplayModeId = best.modeId
             }
         }
+        Log.i("FlexNoteDisplay", "Requested mode ${best.modeId} at ${best.refreshRate} Hz (current ${current.refreshRate} Hz)")
+        window.decorView.postDelayed({ publishRefreshRate() }, 1000L)
+    }
+
+    /** The rate the system actually granted, shown in the pen test panel. */
+    private fun publishRefreshRate() {
+        val rate = display?.refreshRate ?: return
+        if (rate != PenDiagnostics.refreshRateHz) Log.i("FlexNoteDisplay", "Display runs at $rate Hz")
+        PenDiagnostics.refreshRateHz = rate
     }
 }
