@@ -110,7 +110,7 @@ class StickyNotesRobolectricTest {
         val note = newSticky(page = 0, part = PdfRect(0f, 0f, 595f, 842f))
         awaitUntil { state.openSticky!!.note.title != "Sticky · p. 1" }
         assertEquals("1. Low-Latency Digital Ink Architecture", state.openSticky!!.note.title)
-        awaitUntil { storedNotes(sampleId).single().title == state.openSticky!!.note.title }
+        awaitUntil { storedNotes(sampleId).singleOrNull()?.title == state.openSticky!!.note.title }
         assertEquals(note.stickyId, state.openSticky!!.note.stickyId)
     }
 
@@ -265,7 +265,7 @@ class StickyNotesRobolectricTest {
         viewModel.stickies.rename("   ")
         viewModel.stickies.setColor(StickyColor.BLUE)
         assertEquals("Exercise 3", state.openSticky!!.note.title)
-        awaitUntil { storedNotes(pdf).single().let { it.title == "Exercise 3" && it.color == StickyColor.BLUE } }
+        awaitUntil { storedNotes(pdf).singleOrNull()?.let { it.title == "Exercise 3" && it.color == StickyColor.BLUE } == true }
     }
 
     @Test
@@ -275,7 +275,7 @@ class StickyNotesRobolectricTest {
         assertEquals(560f, state.openSticky!!.note.paperHeightPt, 0f)
         viewModel.stickies.undo()
         assertEquals(560f, state.openSticky!!.note.paperHeightPt, 0f)
-        awaitUntil { storedNotes(pdf).single().paperHeightPt == 560f }
+        awaitUntil { storedNotes(pdf).singleOrNull()?.paperHeightPt == 560f }
     }
 
     @Test
