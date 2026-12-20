@@ -5,6 +5,15 @@ import com.flexnote.core.domain.model.PdfRect
 import kotlin.math.max
 import kotlin.math.min
 
+/** How a page rests in its viewport. */
+enum class PageFit {
+    /** The whole page is visible and centred; panning needs zoom. */
+    PAGE,
+
+    /** The page fills the width from the top and scrolls vertically. It does not zoom. */
+    WIDTH,
+}
+
 /**
  * Immutable viewport transform mapping bijectively between screen view pixels and
  * canonical, unscaled, rotation-normalized 72-DPI PDF points (top-left origin).
@@ -22,9 +31,11 @@ data class PageViewportTransform(
     val panOffsetXPx: Float = 0f,
     val panOffsetYPx: Float = 0f,
     val rotationDeg: Int = 0,
+    val fit: PageFit = PageFit.PAGE,
 ) {
     val fitScale: Float = if (pageWidthPt > 0f && pageHeightPt > 0f && viewportWidthPx > 0f && viewportHeightPx > 0f) {
-        min(viewportWidthPx / pageWidthPt, viewportHeightPx / pageHeightPt)
+        val widthScale = viewportWidthPx / pageWidthPt
+        if (fit == PageFit.WIDTH) widthScale else min(widthScale, viewportHeightPx / pageHeightPt)
     } else {
         1.0f
     }
@@ -32,7 +43,8 @@ data class PageViewportTransform(
     val totalScale: Float = fitScale * zoomScale
 
     private val baseLeftPx: Float = (viewportWidthPx - pageWidthPt * fitScale) * 0.5f
-    private val baseTopPx: Float = (viewportHeightPx - pageHeightPt * fitScale) * 0.5f
+    private val baseTopPx: Float =
+        if (fit == PageFit.WIDTH) 0f else (viewportHeightPx - pageHeightPt * fitScale) * 0.5f
 
     /** Screen X coordinate of PDF point (0, 0). */
     val translateXPx: Float = baseLeftPx * zoomScale + (viewportWidthPx * 0.5f) * (1f - zoomScale) + panOffsetXPx
@@ -42,6 +54,10 @@ data class PageViewportTransform(
 
     /** True when the page is meaningfully zoomed beyond fit-to-viewport scale. */
     val isZoomed: Boolean get() = zoomScale > ZOOM_EPSILON_THRESHOLD
+
+    /** A single finger moves the page instead of turning it. */
+    val canPan: Boolean
+        get() = if (fit == PageFit.WIDTH) pageHeightPt * totalScale > viewportHeightPx else isZoomed
 
     fun pdfToViewPoint(point: PdfPoint): Pair<Float, Float> =
         (point.xPt * totalScale + translateXPx) to (point.yPt * totalScale + translateYPx)
@@ -102,6 +118,7 @@ data class PageViewportTransform(
         panDeltaXPx: Float = 0f,
         panDeltaYPx: Float = 0f,
     ): PageViewportTransform {
+        if (fit == PageFit.WIDTH) return panBy(panDeltaXPx, panDeltaYPx)
         val pdfAtFocal = viewToPdfPoint(focalXPx, focalYPx)
         val clampedZoom = (zoomScale * scaleFactor).coerceIn(MIN_ZOOM, MAX_ZOOM)
         val nextScale = fitScale * clampedZoom
@@ -123,6 +140,16 @@ data class PageViewportTransform(
             panOffsetXPx = panOffsetXPx + dxPx,
             panOffsetYPx = panOffsetYPx + dyPx,
         ).clampedPan()
+
+    /** The same view of a page that became longer or shorter. */
+    fun withPageHeight(heightPt: Float): PageViewportTransform = copy(pageHeightPt = heightPt).clampedPan()
+
+    /** The same view in a viewport of another size. With [PageFit.WIDTH] the top line stays at the top. */
+    fun resizedTo(widthPx: Float, heightPx: Float): PageViewportTransform {
+        val resized = copy(viewportWidthPx = widthPx, viewportHeightPx = heightPx)
+        val panY = if (fit == PageFit.WIDTH) panOffsetYPx * resized.fitScale / fitScale else panOffsetYPx
+        return resized.copy(panOffsetYPx = panY).clampedPan()
+    }
 
     /** Returns the default fit-to-viewport transform (zoom 1.0x, zero pan). */
     fun reset(): PageViewportTransform = copy(zoomScale = 1.0f, panOffsetXPx = 0f, panOffsetYPx = 0f)
@@ -147,6 +174,10 @@ data class PageViewportTransform(
 
     private fun clampedPan(): PageViewportTransform {
         if (viewportWidthPx <= 0f || viewportHeightPx <= 0f) return this
+        if (fit == PageFit.WIDTH) {
+            val lowest = min(0f, viewportHeightPx - pageHeightPt * totalScale)
+            return copy(panOffsetXPx = 0f, panOffsetYPx = panOffsetYPx.coerceIn(lowest, 0f))
+        }
         val contentWidth = pageWidthPt * totalScale
         val contentHeight = pageHeightPt * totalScale
         val maxPanX = max(0f, (contentWidth - viewportWidthPx) * 0.5f + viewportWidthPx * PAN_OVERSCROLL_FACTOR)

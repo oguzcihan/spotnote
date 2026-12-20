@@ -80,4 +80,45 @@ class PageViewportTransformTest {
             }
         }
     }
+
+    private val paper = PageViewportTransform(300f, 900f, 600f, 800f, fit = PageFit.WIDTH)
+
+    @Test
+    fun widthFitStartsAtTheTopAndScrollsOnlyVertically() {
+        assertEquals(2f, paper.totalScale, 0f)
+        assertEquals(0f, paper.translateXPx, 0f)
+        assertEquals(0f, paper.translateYPx, 0f)
+        val down = paper.panBy(50f, -5000f)
+        assertEquals(0f, down.translateXPx, 0f)
+        assertEquals(800f - 1800f, down.translateYPx, 0f)
+        assertEquals(0f, down.panBy(0f, 9999f).translateYPx, 0f)
+        assertTrue(paper.canPan)
+    }
+
+    @Test
+    fun widthFitDoesNotZoom() {
+        assertEquals(1f, paper.zoomAroundViewFocalPoint(10f, 10f, 3f).zoomScale, 0f)
+    }
+
+    @Test
+    fun growingThePaperMovesNothing() {
+        val scrolled = paper.panBy(0f, -300f)
+        val point = PdfPoint(20f, 400f)
+        assertEquals(scrolled.pdfToViewPoint(point), scrolled.withPageHeight(1100f).pdfToViewPoint(point))
+    }
+
+    @Test
+    fun resizingKeepsTheTopLineInPlaceAndTheBottomReachable() {
+        // Before, the top edge of the window showed y = 200 pt.
+        val resized = paper.panBy(0f, -400f).resizedTo(300f, 400f)
+        assertEquals(200f, resized.viewToPdfPoint(0f, 0f).yPt, 0.01f)
+        assertEquals(900f, resized.panBy(0f, -9999f).viewToPdfPoint(0f, 400f).yPt, 0.01f)
+    }
+
+    @Test
+    fun pageFitStillPansOnlyWhenZoomed() {
+        val page = PageViewportTransform(300f, 900f, 600f, 800f)
+        assertFalse(page.canPan)
+        assertTrue(page.zoomAroundViewFocalPoint(300f, 400f, 2f).canPan)
+    }
 }
