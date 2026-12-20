@@ -81,6 +81,9 @@ class SpreadViewRobolectricTest {
         settleUntil { pageIndexes() == setOf(0) } // the cover is alone
         viewModel.main.jumpToPage(2) // spread (1, 2)
         settleUntil { current == 1 && pageIndexes() == setOf(1, 2) }
+        // Both pages are as wide as half the reader.
+        settleUntil { pageWidths().let { it.size == 2 && it.min() > 0 } }
+        assertEquals(List(2) { activity.window.decorView.width / 2 }, pageWidths())
         viewModel.main.jumpToPage(4) // spread (3, 4)
         settleUntil { current == 3 && pageIndexes() == setOf(3, 4) }
         viewModel.main.jumpToPage(0)
@@ -112,6 +115,8 @@ class SpreadViewRobolectricTest {
         else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { findCompose(g.getChildAt(it)) } }
 
     private fun pageIndexes(): Set<Int> = activity.window.decorView.findPages().map { it.pageIndexForTest() }.toSet()
+
+    private fun pageWidths(): List<Int> = activity.window.decorView.findPages().map { it.width }
 
     private fun PdfInkPageView.pageIndexForTest(): Int =
         PdfInkPageView::class.java.getDeclaredField("pageIndex").apply { isAccessible = true }.getInt(this)

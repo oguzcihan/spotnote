@@ -263,7 +263,9 @@ private fun DocumentPager(
                                     if (zoomed) zoomedPages[page] = true else zoomedPages.remove(page)
                                     session.setCurrentPageZoomed(zoomedPages.values.any { it })
                                 },
-                                modifier = Modifier.fillMaxHeight().fillMaxWidth(0.5f),
+                                // A fraction is taken of the space the page before it left over, so a pair shares by weight.
+                                modifier = Modifier.fillMaxHeight()
+                                    .then(if (pages.size > 1) Modifier.weight(1f) else Modifier.fillMaxWidth(0.5f)),
                             )
                         }
                     }
