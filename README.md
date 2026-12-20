@@ -11,6 +11,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/oguzcihan/spotnote/releases/latest"><img src="https://img.shields.io/github/v/release/oguzcihan/spotnote?label=Download%20APK&color=1E2A33" alt="Download the latest APK"></a>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white" alt="Android 12 or newer">
   <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose">
   <img src="https://img.shields.io/badge/login-not%20needed-F0533C" alt="No login needed">
@@ -19,6 +23,8 @@
 ![A PDF with highlights and handwriting, next to a handwritten notebook](docs/screenshots/split-view.png)
 
 Spotnote is for anyone who studies with a tablet and a pen. Read a PDF, write on it, keep your notebook next to it, and export the result as a normal PDF. It is made as a public good: everyone can use it, read its code and improve it.
+
+**[Download the latest APK](https://github.com/oguzcihan/spotnote/releases/latest)** and open it on your tablet. Android asks once to allow installing from your browser or file manager.
 
 ## Why Spotnote
 
