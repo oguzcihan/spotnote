@@ -1,0 +1,65 @@
+package com.flexnote.core.domain.sticky
+
+import com.flexnote.core.domain.layout.FloatRect
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StickyRulesTest {
+
+    @Test
+    fun titleIsTheFirstNonBlankLineCutAt40() {
+        assertEquals("Part 2 Reading", StickyTitle.from("\n  Part 2   Reading \nAnswer the questions", 23))
+        assertEquals(40, StickyTitle.from("x".repeat(90), 0).length)
+    }
+
+    @Test
+    fun partWithoutTextIsNamedAfterItsPage() {
+        for (text in listOf(null, "", " \n\t ")) assertEquals("Sticky · p. 24", StickyTitle.from(text, 23))
+    }
+
+    @Test
+    fun paperGrowsInStepsAndNeverShrinks() {
+        assertEquals(360f, StickyPaper.grownHeight(360f, 300f), 0f)
+        assertEquals(560f, StickyPaper.grownHeight(360f, 301f), 0f)
+        assertEquals(960f, StickyPaper.grownHeight(360f, 800f), 0f)
+        assertEquals(960f, StickyPaper.grownHeight(960f, 0f), 0f)
+    }
+
+    @Test
+    fun paperFillsAWindowTallerThanItself() {
+        assertEquals(600f, StickyPaper.displayHeight(360f, 300f, 600f), 0.01f)
+        assertEquals(960f, StickyPaper.displayHeight(960f, 300f, 600f), 0.01f)
+    }
+
+    @Test
+    fun windowOpensOnTheRoomierSide() {
+        val right = StickyPlacement.beside(FloatRect(50f, 100f, 300f, 200f), 400f, 480f, 1200f, 900f, 12f)
+        assertEquals(FloatRect(362f, 100f, 400f, 480f), right)
+        val left = StickyPlacement.beside(FloatRect(800f, 100f, 300f, 200f), 400f, 480f, 1200f, 900f, 12f)
+        assertEquals(FloatRect(388f, 100f, 400f, 480f), left)
+    }
+
+    @Test
+    fun windowStaysInsideForEdgeFullPageAndOffScreenParts() {
+        val parts = listOf(
+            FloatRect(0f, 850f, 100f, 50f),
+            FloatRect(0f, 0f, 1200f, 900f),
+            FloatRect(-900f, -700f, 1000f, 800f),
+            FloatRect(1100f, 880f, 900f, 600f),
+        )
+        for (part in parts) {
+            val r = StickyPlacement.beside(part, 400f, 480f, 1200f, 900f, 12f)
+            assertTrue("$part -> $r", r.left >= 0f && r.top >= 0f && r.right <= 1200f && r.bottom <= 900f)
+        }
+    }
+
+    @Test
+    fun overlappingMarkersStackDownwards() {
+        val out = StickyMarkers.stack(
+            listOf(MarkerSpot("a", 10f, 10f), MarkerSpot("b", 12f, 14f), MarkerSpot("c", 300f, 10f)),
+            sizePx = 30f,
+        )
+        assertEquals(listOf(MarkerSpot("a", 10f, 10f), MarkerSpot("b", 12f, 40f), MarkerSpot("c", 300f, 10f)), out)
+    }
+}
