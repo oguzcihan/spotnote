@@ -1,1 +1,1 @@
-# FlexNote consumer ProGuard rules
+# Spotnote consumer ProGuard rules

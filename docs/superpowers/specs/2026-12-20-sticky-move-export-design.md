@@ -20,4 +20,4 @@
 - **⋮ → Export annotated PDF**; orijinal dosyaya dokunulmaz.
 - Üzerinde yazı olan her not için sona bir sayfa eklenir: kâğıt rengi ve çizgileri, notun adı, el yazısı, "Back to p. N". Sayfa, notun ait olduğu sayfa kadar geniştir.
 - Simge, işaretin durduğu yerde 20 pt olarak çizilir ve not sayfasına bağlanır.
-- Yazısı olmayan notlar eklenmez. Gönderilen PDF FlexNote'ta açılınca notlar okunur ama düzenlenemez.
+- Yazısı olmayan notlar eklenmez. Gönderilen PDF Spotnote'ta açılınca notlar okunur ama düzenlenemez.

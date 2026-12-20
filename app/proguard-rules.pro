@@ -1,1 +1,1 @@
-# FlexNote app ProGuard rules
+# Spotnote app ProGuard rules

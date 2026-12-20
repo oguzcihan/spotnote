@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.flexnote.core.pdf"
+    namespace = "com.spotnote.core.pdf"
     compileSdk = 35
 
     defaultConfig {

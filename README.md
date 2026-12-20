@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/flexnote-logo-dark.svg">
-    <img src="docs/brand/flexnote-logo.svg" alt="FlexNote" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/spotnote-logo-dark.svg">
+    <img src="docs/brand/spotnote-logo.svg" alt="Spotnote" width="420">
   </picture>
 </p>
 
@@ -13,14 +13,14 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white" alt="Android 12 or newer">
   <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose">
-  <img src="https://img.shields.io/badge/login-not%20needed-1A56A0" alt="No login needed">
+  <img src="https://img.shields.io/badge/login-not%20needed-F0533C" alt="No login needed">
 </p>
 
 ![A PDF with highlights and handwriting, next to a handwritten notebook](docs/screenshots/split-view.png)
 
-FlexNote is for anyone who studies with a tablet and a pen. Read a PDF, write on it, keep your notebook next to it, and export the result as a normal PDF. It is made as a public good: everyone can use it, read its code and improve it.
+Spotnote is for anyone who studies with a tablet and a pen. Read a PDF, write on it, keep your notebook next to it, and export the result as a normal PDF. It is made as a public good: everyone can use it, read its code and improve it.
 
-## Why FlexNote
+## Why Spotnote
 
 - **No login, ever.** There is no account, no sign-up and no onboarding. The first launch opens a sample document you can write on.
 - **Private, and you can check it.** The app does not request Android's `INTERNET` permission, so it cannot send your notes anywhere. Your documents and notes stay on your tablet.
@@ -82,13 +82,14 @@ Folders, favorites, sorting, reading progress, and backup and restore.
 
 ## Pens and devices
 
-FlexNote needs **Android 12 or newer** and is designed for tablets with an active pen. It is developed and tested on a Xiaomi Pad with HyperOS, where the Focus Pen Pro's barrel gestures and rotation are supported too. Other tablets and pens should work through Android's standard pen input. If yours does not, please open an issue.
+Spotnote needs **Android 12 or newer** and is designed for tablets with an active pen. It is developed and tested on a Xiaomi Pad with HyperOS, where the Focus Pen Pro's barrel gestures and rotation are supported too. Other tablets and pens should work through Android's standard pen input. If yours does not, please [open an issue](https://github.com/oguzcihan/spotnote/issues).
 
 ## Build it yourself
 
 You need JDK 17 or newer and the Android SDK (API 35).
 
 ```bash
+git clone https://github.com/oguzcihan/spotnote.git && cd spotnote
 ./gradlew :app:assembleDebug                      # build the app
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest :core:domain:test     # run the tests
@@ -113,4 +114,4 @@ Bug reports, ideas and pull requests are welcome. For a bug, please include your
 
 ## Credits
 
-Built with [androidx.ink](https://developer.android.com/jetpack/androidx/releases/ink), [Jetpack Compose](https://developer.android.com/compose) and [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android). Inspired by Flexcil. FlexNote is an independent project and is not affiliated with Flexcil or Xiaomi.
+Built with [androidx.ink](https://developer.android.com/jetpack/androidx/releases/ink), [Jetpack Compose](https://developer.android.com/compose) and [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android). Inspired by Flexcil. Spotnote is an independent project and is not affiliated with Flexcil or Xiaomi.

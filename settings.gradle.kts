@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "flexnote"
+rootProject.name = "spotnote"
 include(":core:domain")
 include(":core:data")
 include(":core:pdf")

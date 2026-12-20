@@ -20,7 +20,7 @@
 - Existing pages, cards, notebooks and PDF export behave as before. The 277 existing tests stay green.
 - Sticky notes work in the MAIN pane only. In the NOTES pane Clip still creates a card directly.
 - Colours: yellow (default), pink, blue, green, orange.
-- Never uninstall `com.flexnote.tablet` or clear its data on the tablet: it holds the user's real notes. Every install needs the user's OK.
+- Never uninstall `com.spotnote.tablet` or clear its data on the tablet: it holds the user's real notes. Every install needs the user's OK.
 
 Test commands:
 `./gradlew :core:domain:test --tests '<Class>'`, `./gradlew :core:data:testDebugUnitTest --tests '<Class>'`, `./gradlew :app:testDebugUnitTest --tests '<Class>'`. Full run: `./gradlew test`.
@@ -42,7 +42,7 @@ Commit steps apply only if the user agreed to commits (see Before Task 1). Stage
 | `core/domain/.../model/StickyNote.kt` (new) | `StickyNote`, `StickyColor` |
 | `core/domain/.../sticky/StickyRules.kt` (new) | Pure rules: title, paper growth, window placement, marker stacking |
 | `core/domain/.../geometry/PageViewportTransform.kt` | `PageFit.WIDTH` mode |
-| `core/data/.../db/{Entities,Daos,FlexNoteDatabase}.kt` | Table, `StickyNoteDao`, migration, cascade |
+| `core/data/.../db/{Entities,Daos,SpotnoteDatabase}.kt` | Table, `StickyNoteDao`, migration, cascade |
 | `core/data/.../repository/StickyNoteRepository.kt` (new) | Domain-facing storage |
 | `app/.../ui/reader/{PdfInkPageView,PdfBitmapLayerView}.kt` | Paper mode |
 | `app/.../ui/state/StickyNoteSession.kt` (new) | Open note, edits, history |
@@ -50,7 +50,7 @@ Commit steps apply only if the user agreed to commits (see Before Task 1). Stage
 | `app/.../ui/sticky/StickyPageOverlay.kt` (new) | Markers, part outline, clip menu on a page |
 | `app/.../ui/reader/ReaderSidePanel.kt` | `Sticky notes` tab |
 
-`...` is `src/main/kotlin/com/flexnote/<module package>`.
+`...` is `src/main/kotlin/com/spotnote/<module package>`.
 
 ## Before Task 1
 
@@ -73,8 +73,8 @@ Commit steps apply only if the user agreed to commits (see Before Task 1). Stage
 ### Task 1: Domain model and pure rules
 
 **Files:**
-- Create: `core/domain/src/main/kotlin/com/flexnote/core/domain/model/StickyNote.kt`, `core/domain/src/main/kotlin/com/flexnote/core/domain/sticky/StickyRules.kt`
-- Test: `core/domain/src/test/kotlin/com/flexnote/core/domain/sticky/StickyRulesTest.kt`
+- Create: `core/domain/src/main/kotlin/com/spotnote/core/domain/model/StickyNote.kt`, `core/domain/src/main/kotlin/com/spotnote/core/domain/sticky/StickyRules.kt`
+- Test: `core/domain/src/test/kotlin/com/spotnote/core/domain/sticky/StickyRulesTest.kt`
 
 **Interfaces — Produces:**
 ```kotlin
@@ -139,8 +139,8 @@ object StickyMarkers { fun stack(wanted: List<MarkerSpot>, sizePx: Float): List<
 ### Task 2: Fit-to-width viewport
 
 **Files:**
-- Modify: `core/domain/src/main/kotlin/com/flexnote/core/domain/geometry/PageViewportTransform.kt`
-- Test: `core/domain/src/test/kotlin/com/flexnote/core/domain/geometry/PageViewportTransformTest.kt`
+- Modify: `core/domain/src/main/kotlin/com/spotnote/core/domain/geometry/PageViewportTransform.kt`
+- Test: `core/domain/src/test/kotlin/com/spotnote/core/domain/geometry/PageViewportTransformTest.kt`
 
 **Interfaces — Produces:** `enum class PageFit { PAGE, WIDTH }`; constructor parameter `fit: PageFit = PageFit.PAGE` (last); `val canPan: Boolean` (PAGE: `isZoomed`; WIDTH: content taller than viewport); `fun withPageHeight(heightPt: Float): PageViewportTransform`; `fun resizedTo(widthPx: Float, heightPx: Float): PageViewportTransform`.
 
@@ -177,9 +177,9 @@ private val paper = PageViewportTransform(300f, 900f, 600f, 800f, fit = PageFit.
 ### Task 3: Storage
 
 **Files:**
-- Modify: `core/data/src/main/kotlin/com/flexnote/core/data/db/{Entities,Daos,FlexNoteDatabase}.kt`, `core/data/.../FlexNoteDataGraph.kt`, `app/src/main/kotlin/com/flexnote/FlexNoteApplication.kt`
-- Create: `core/data/src/main/kotlin/com/flexnote/core/data/repository/StickyNoteRepository.kt`
-- Test: `core/data/src/test/kotlin/com/flexnote/core/data/StickyNoteStorageRobolectricTest.kt` (new), `MigrationAndLibraryRobolectricTest.kt`, `LibraryBackupRobolectricTest.kt`
+- Modify: `core/data/src/main/kotlin/com/spotnote/core/data/db/{Entities,Daos,SpotnoteDatabase}.kt`, `core/data/.../SpotnoteDataGraph.kt`, `app/src/main/kotlin/com/spotnote/SpotnoteApplication.kt`
+- Create: `core/data/src/main/kotlin/com/spotnote/core/data/repository/StickyNoteRepository.kt`
+- Test: `core/data/src/test/kotlin/com/spotnote/core/data/StickyNoteStorageRobolectricTest.kt` (new), `MigrationAndLibraryRobolectricTest.kt`, `LibraryBackupRobolectricTest.kt`
 
 **Interfaces — Consumes:** `StickyNote`, `StickyColor`. **Produces:**
 ```kotlin
@@ -192,8 +192,8 @@ class StickyNoteRepository(private val dao: StickyNoteDao) {
     suspend fun delete(stickyId: String)                      // note and ink, one transaction
     suspend fun deleteIfBlank(stickyId: String)               // only when it has no ink
 }
-val FlexNoteApplication.stickyNoteRepository: StickyNoteRepository   // member getter, like its siblings
-val FlexNoteDatabase.Companion.MIGRATION_4_5: Migration
+val SpotnoteApplication.stickyNoteRepository: StickyNoteRepository   // member getter, like its siblings
+val SpotnoteDatabase.Companion.MIGRATION_4_5: Migration
 ```
 Table `sticky_notes`: `stickyId TEXT PK, documentId TEXT, pageIndex INTEGER, partLeftPt/partTopPt/partRightPt/partBottomPt REAL, title TEXT, color TEXT, paperHeightPt REAL, createdAtEpochMs INTEGER`, all `NOT NULL`; index `index_sticky_notes_documentId_pageIndex`. `color` is the enum name; an unknown name reads as `YELLOW`.
 
@@ -213,7 +213,7 @@ Table `sticky_notes`: `stickyId TEXT PK, documentId TEXT, pageIndex INTEGER, par
 ```
 Migration test: add `version4DatabaseGainsStickyNotesAndKeepsItsInk`, modelled on `version2DatabaseKeepsItsInkAndMetadata`. Backup test: seed one note with one stroke; after the round trip both are back (the stroke count in the manifest becomes 3).
 - [ ] **Step 2:** Run the three classes. Expected: compilation fails.
-- [ ] **Step 3:** Implement. `FLEXNOTE_SCHEMA_VERSION = 5`. `deleteDocumentCascade` deletes ink `WHERE documentId IN (SELECT stickyId FROM sticky_notes WHERE documentId = :documentId)`, then the notes, then what it deletes today. Add `MIGRATION_4_5` to `getInstance` and to every `addMigrations` call in the tests.
+- [ ] **Step 3:** Implement. `SPOTNOTE_SCHEMA_VERSION = 5`. `deleteDocumentCascade` deletes ink `WHERE documentId IN (SELECT stickyId FROM sticky_notes WHERE documentId = :documentId)`, then the notes, then what it deletes today. Add `MIGRATION_4_5` to `getInstance` and to every `addMigrations` call in the tests.
 - [ ] **Step 4:** Run `./gradlew :core:data:testDebugUnitTest`. Expected: PASS.
 - [ ] **Step 5:** Commit `Store sticky notes`.
 
@@ -222,8 +222,8 @@ Migration test: add `version4DatabaseGainsStickyNotesAndKeepsItsInk`, modelled o
 ### Task 4: Paper mode of the ink view
 
 **Files:**
-- Modify: `app/src/main/kotlin/com/flexnote/ui/reader/PdfInkPageView.kt`, `app/src/main/kotlin/com/flexnote/ui/reader/PdfBitmapLayerView.kt`
-- Test: `app/src/test/kotlin/com/flexnote/StickyPaperViewRobolectricTest.kt`
+- Modify: `app/src/main/kotlin/com/spotnote/ui/reader/PdfInkPageView.kt`, `app/src/main/kotlin/com/spotnote/ui/reader/PdfBitmapLayerView.kt`
+- Test: `app/src/test/kotlin/com/spotnote/StickyPaperViewRobolectricTest.kt`
 
 **Interfaces — Consumes:** `PageFit`, `withPageHeight`, `resizedTo`, `canPan`. **Produces:**
 ```kotlin
@@ -251,9 +251,9 @@ val DrawingTool.worksOnPaper: Boolean                    // PdfInkPageView.kt; f
 ### Task 5: Session, state and view model
 
 **Files:**
-- Create: `app/src/main/kotlin/com/flexnote/ui/state/StickyNoteSession.kt`
+- Create: `app/src/main/kotlin/com/spotnote/ui/state/StickyNoteSession.kt`
 - Modify: `app/.../ui/state/{WorkspaceUiState,WorkspaceViewModel,DocumentSession}.kt`, `core/data/.../preferences/ToolPreferencesRepository.kt`
-- Test: `app/src/test/kotlin/com/flexnote/StickyNotesRobolectricTest.kt` (setup as in `DocumentPanesRobolectricTest`)
+- Test: `app/src/test/kotlin/com/spotnote/StickyNotesRobolectricTest.kt` (setup as in `DocumentPanesRobolectricTest`)
 
 **Interfaces — Consumes:** Tasks 1, 3, `worksOnPaper`. **Produces:**
 ```kotlin
@@ -311,9 +311,9 @@ fun openSticky(stickyId: String, goToPart: Boolean); fun closeSticky(); fun focu
 ### Task 6: The sticky window
 
 **Files:**
-- Create: `app/src/main/kotlin/com/flexnote/ui/sticky/StickyNoteWindow.kt`
+- Create: `app/src/main/kotlin/com/spotnote/ui/sticky/StickyNoteWindow.kt`
 - Modify: `app/.../ui/notebook/FloatingNotesWindow.kt`, `app/.../ui/workspace/WorkspaceSplitScreen.kt`
-- Test: `app/src/test/kotlin/com/flexnote/StickyWindowRobolectricTest.kt` (real `setContent`, as `FloatingNotesRobolectricTest`)
+- Test: `app/src/test/kotlin/com/spotnote/StickyWindowRobolectricTest.kt` (real `setContent`, as `FloatingNotesRobolectricTest`)
 
 **Interfaces — Consumes:** Task 4 and 5. **Produces:** `@Composable fun StickyNoteWindow(uiState: WorkspaceUiState, viewModel: WorkspaceViewModel, tools: PagerTools, areaSize: IntSize, partInArea: FloatRect?)`. `FloatingNotesWindow` gains `headerColor: Color = HEADER_COLOR` and `pageColor: Color = MaterialColor.page`.
 
@@ -339,9 +339,9 @@ fun openSticky(stickyId: String, goToPart: Boolean); fun closeSticky(); fun focu
 ### Task 7: Markers, part outline and the clip menu
 
 **Files:**
-- Create: `app/src/main/kotlin/com/flexnote/ui/sticky/StickyPageOverlay.kt`
+- Create: `app/src/main/kotlin/com/spotnote/ui/sticky/StickyPageOverlay.kt`
 - Modify: `app/.../ui/reader/SinglePagePdfPager.kt`, `app/.../ui/components/SelectionActionBar.kt`, `app/.../ui/components/FlexIcons.kt`, `app/.../ui/workspace/WorkspaceSplitScreen.kt`
-- Test: `app/src/test/kotlin/com/flexnote/StickyPageOverlayRobolectricTest.kt`
+- Test: `app/src/test/kotlin/com/spotnote/StickyPageOverlayRobolectricTest.kt`
 
 **Interfaces — Consumes:** `onViewportChanged`, `StickyMarkers.stack`, view model functions of Task 5. **Produces:**
 ```kotlin
@@ -371,7 +371,7 @@ val FlexIcons.Sticky: ImageVector
 
 **Files:**
 - Modify: `app/.../ui/state/WorkspaceUiState.kt` (`SidePanelTab.STICKIES("Sticky notes")`, last), `app/.../ui/reader/ReaderSidePanel.kt`, `app/.../ui/workspace/WorkspaceSplitScreen.kt`
-- Test: `app/src/test/kotlin/com/flexnote/StickyWindowRobolectricTest.kt`
+- Test: `app/src/test/kotlin/com/spotnote/StickyWindowRobolectricTest.kt`
 
 **Interfaces — Produces:** `ReaderSidePanel` gains `stickyNotes: List<StickyNote>?` (null hides the tab, as in the NOTES pane) and `onOpenSticky: (stickyId: String) -> Unit`.
 

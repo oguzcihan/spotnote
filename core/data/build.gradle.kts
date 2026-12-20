@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.flexnote.core.data"
+    namespace = "com.spotnote.core.data"
     compileSdk = 35
 
     defaultConfig {

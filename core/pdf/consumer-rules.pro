@@ -1,1 +1,1 @@
-# FlexNote PDF module consumer ProGuard rules
+# Spotnote PDF module consumer ProGuard rules

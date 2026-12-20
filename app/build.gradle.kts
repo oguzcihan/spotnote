@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "com.flexnote"
+    namespace = "com.spotnote"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.flexnote.tablet"
+        applicationId = "com.spotnote.tablet"
         minSdk = 31
         targetSdk = 35
         versionCode = 1

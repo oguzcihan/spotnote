@@ -1,0 +1,103 @@
+package com.spotnote
+
+import android.app.Application
+import android.net.Uri
+import com.spotnote.core.data.SpotnoteDataGraph
+import com.spotnote.core.data.backup.LibraryBackup
+import com.spotnote.core.data.backup.RestoreApplier
+import com.spotnote.core.data.preferences.StylusPreferencesRepository
+import com.spotnote.core.data.preferences.AppearancePreferences
+import com.spotnote.core.data.preferences.ToolPreferencesRepository
+import com.spotnote.core.data.repository.DocumentRepository
+import com.spotnote.core.data.repository.NotebookRepository
+import com.spotnote.core.data.repository.PageExtrasRepository
+import com.spotnote.core.data.repository.StickyNoteRepository
+import com.spotnote.core.data.repository.StrokeRepository
+import com.spotnote.core.data.saf.SafDocumentManager
+import com.spotnote.core.pdf.NotebookPdfGenerator
+import com.spotnote.core.pdf.PdfBoxInitializer
+import com.spotnote.core.pdf.PdfBoxVectorFlattener
+import com.spotnote.core.pdf.PdfExcerptExtractor
+import com.spotnote.core.pdf.PdfRendererEngine
+import com.spotnote.core.pdf.PdfTextIndex
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.io.File
+
+/**
+ * Application bootstrap owning local-first repositories, PDF engine, and
+ * thread-safe one-time `PdfBoxInitializer` setup.
+ */
+class SpotnoteApplication : Application() {
+
+    lateinit var dataGraph: SpotnoteDataGraph
+        private set
+    val documentRepository: DocumentRepository get() = dataGraph.documentRepository
+    val strokeRepository: StrokeRepository get() = dataGraph.strokeRepository
+    val notebookRepository: NotebookRepository get() = dataGraph.notebookRepository
+    val stylusPreferencesRepository: StylusPreferencesRepository get() = dataGraph.stylusPreferencesRepository
+    val safDocumentManager: SafDocumentManager get() = dataGraph.safDocumentManager
+    val pageExtrasRepository: PageExtrasRepository get() = dataGraph.pageExtrasRepository
+    val stickyNoteRepository: StickyNoteRepository get() = dataGraph.stickyNoteRepository
+    val toolPreferencesRepository: ToolPreferencesRepository get() = dataGraph.toolPreferencesRepository
+    val libraryBackup: LibraryBackup get() = dataGraph.libraryBackup
+    val appearancePreferences: AppearancePreferences by lazy { AppearancePreferences(this) }
+
+    /** For writes that must finish even when the activity is closed right after an edit. */
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    lateinit var pdfTextIndex: PdfTextIndex
+        private set
+    lateinit var notebookPdfGenerator: NotebookPdfGenerator
+        private set
+    lateinit var pdfRendererEngine: PdfRendererEngine
+        private set
+
+    /** The note document beside the main one needs its own: both classes keep one document open. */
+    lateinit var notesRendererEngine: PdfRendererEngine
+        private set
+    lateinit var notesTextIndex: PdfTextIndex
+        private set
+    lateinit var pdfVectorFlattener: PdfBoxVectorFlattener
+        private set
+    lateinit var pdfExcerptExtractor: PdfExcerptExtractor
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        // A staged restore replaces the database and preference files, so it must run before anything opens them.
+        RestoreApplier.applyIfStaged(this)
+        // Safe one-time PdfBox-Android resource loader initialization before any PDFBox work.
+        PdfBoxInitializer.ensureInitialized(this)
+
+        dataGraph = SpotnoteDataGraph.create(this)
+        pdfRendererEngine = PdfRendererEngine()
+        notesRendererEngine = PdfRendererEngine(cacheSizeBytes = NOTES_CACHE_BYTES)
+        notesTextIndex = PdfTextIndex(this)
+        pdfVectorFlattener = PdfBoxVectorFlattener(this)
+        pdfExcerptExtractor = PdfExcerptExtractor(this)
+        pdfTextIndex = PdfTextIndex(this)
+        notebookPdfGenerator = NotebookPdfGenerator(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            pdfRendererEngine.trimMemory(aggressive = level >= TRIM_MEMORY_UI_HIDDEN)
+            notesRendererEngine.trimMemory(aggressive = level >= TRIM_MEMORY_UI_HIDDEN)
+        }
+    }
+
+    /**
+     * A restored PDF keeps its document id but lives at a new URI, so a known URI wins over the derived id.
+     */
+    suspend fun resolveDocumentId(uri: Uri): String =
+        documentRepository.findIdByUri(uri.toString()) ?: safDocumentManager.deriveDocumentId(uri)
+
+    fun coverFile(documentId: String): File = File(filesDir, "covers/$documentId.png")
+
+    private companion object {
+        /** A few half-width pages and their thumbnails. */
+        const val NOTES_CACHE_BYTES = 48 * 1024 * 1024
+    }
+}
