@@ -568,6 +568,7 @@ private fun DocumentPane(
                     outline = pane.outline,
                     search = pane.search,
                     annotatedPages = annotated,
+                    stickyNotes = if (stickyCallbacks != null) uiState.stickyNotes else null,
                     focusRequested = pane.panelFocusRequested,
                     loadThumbnail = session::loadPageBitmap,
                     onSelectTab = session::showSidePanel,
@@ -579,6 +580,7 @@ private fun DocumentPane(
                     onSearchStep = session::stepSearchHit,
                     onSelectHit = session::selectSearchHit,
                     onGoToSearchedPage = { session.goToSearchedPage() },
+                    onOpenSticky = { viewModel.openSticky(it, goToPart = true) },
                     onClose = { session.showSidePanel(null) },
                     modifier = Modifier
                         .align(Alignment.CenterEnd)

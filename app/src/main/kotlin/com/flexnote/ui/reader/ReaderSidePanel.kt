@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flexnote.core.domain.model.DocumentRecord
 import com.flexnote.core.domain.model.OutlineEntry
+import com.flexnote.core.domain.model.StickyNote
 import com.flexnote.ui.components.FlexIcons
 import com.flexnote.ui.state.AnnotatedPage
 import com.flexnote.ui.state.SearchState
@@ -94,11 +95,12 @@ private fun SidePanelTab.icon(): ImageVector = when (this) {
     SidePanelTab.OUTLINE -> FlexIcons.Outline
     SidePanelTab.BOOKMARKS -> FlexIcons.Bookmark
     SidePanelTab.ANNOTATED -> FlexIcons.Annotated
+    SidePanelTab.STICKIES -> FlexIcons.Sticky
 }
 
 /**
  * Flexcil-style page navigator docked on the right: search, page thumbnails with a page field,
- * outline, bookmarks and the pages carrying the reader's own marks.
+ * outline, bookmarks, the pages carrying the reader's own marks and the sticky notes.
  */
 @Composable
 fun ReaderSidePanel(
@@ -109,6 +111,8 @@ fun ReaderSidePanel(
     outline: List<OutlineEntry>?,
     search: SearchState?,
     annotatedPages: List<AnnotatedPage>,
+    /** In page order; null hides the tab in a pane without sticky notes. */
+    stickyNotes: List<StickyNote>?,
     focusRequested: Boolean,
     loadThumbnail: suspend (documentId: String, pageIndex: Int, widthPx: Int) -> Bitmap?,
     onSelectTab: (SidePanelTab) -> Unit,
@@ -120,6 +124,7 @@ fun ReaderSidePanel(
     onSearchStep: (delta: Int) -> Unit,
     onSelectHit: (index: Int) -> Unit,
     onGoToSearchedPage: () -> Unit,
+    onOpenSticky: (stickyId: String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -145,7 +150,7 @@ fun ReaderSidePanel(
                 }
             }
             Row(modifier = Modifier.fillMaxWidth()) {
-                SidePanelTab.entries.forEach { tab ->
+                SidePanelTab.entries.filter { it != SidePanelTab.STICKIES || stickyNotes != null }.forEach { tab ->
                     PanelTabButton(tab, selected = tab == selectedTab, onClick = { onSelectTab(tab) }, modifier = Modifier.weight(1f))
                 }
             }
@@ -179,6 +184,7 @@ fun ReaderSidePanel(
                     SidePanelTab.ANNOTATED -> key(document.documentId) {
                         AnnotatedList(document, annotatedPages, currentPageIndex, loadThumbnail, onJumpToPage)
                     }
+                    SidePanelTab.STICKIES -> StickyList(stickyNotes.orEmpty(), currentPageIndex, onOpenSticky)
                 }
             }
             if (selectedTab == SidePanelTab.PAGES && document.isNotebook) {
@@ -700,6 +706,26 @@ private fun BookmarkList(
 }
 
 @Composable
+private fun StickyList(notes: List<StickyNote>, currentPageIndex: Int, onOpen: (stickyId: String) -> Unit) {
+    if (notes.isEmpty()) {
+        EmptyPanelMessage("No sticky notes yet", "Frame a part of the page with Clip, then choose Sticky note.")
+        return
+    }
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 6.dp)) {
+        items(notes, key = { it.stickyId }) { note ->
+            PanelRow(
+                title = AnnotatedString(note.title),
+                pageIndex = note.pageIndex,
+                isCurrent = note.pageIndex == currentPageIndex,
+                indentLevel = 0,
+                onClick = { onOpen(note.stickyId) },
+                swatch = Color(note.color.markerArgb),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PanelRow(
     title: AnnotatedString,
     pageIndex: Int?,
@@ -707,6 +733,7 @@ private fun PanelRow(
     indentLevel: Int,
     onClick: () -> Unit,
     showBookmark: Boolean = false,
+    swatch: Color? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -724,6 +751,10 @@ private fun PanelRow(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
+            Spacer(Modifier.width(10.dp))
+        }
+        if (swatch != null) {
+            Box(Modifier.size(14.dp).background(swatch, RoundedCornerShape(4.dp)))
             Spacer(Modifier.width(10.dp))
         }
         Text(

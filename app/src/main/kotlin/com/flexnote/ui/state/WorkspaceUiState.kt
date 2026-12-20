@@ -62,6 +62,7 @@ enum class SidePanelTab(val label: String) {
     OUTLINE("Outline"),
     BOOKMARKS("Bookmarks"),
     ANNOTATED("Annotated pages"),
+    STICKIES("Sticky notes"),
 }
 
 enum class TextMarkup { HIGHLIGHT, UNDERLINE, STRIKETHROUGH, TAPE }
