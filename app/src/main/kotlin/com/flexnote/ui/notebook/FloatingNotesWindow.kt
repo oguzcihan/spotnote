@@ -73,6 +73,10 @@ fun FloatingNotesWindow(
     onBoundsChange: (FloatingWindowFractions) -> Unit,
     header: @Composable RowScope.() -> Unit,
     modifier: Modifier = Modifier,
+    headerColor: Color = HEADER_COLOR,
+    pageColor: Color = MaterialColor.page,
+    /** The grip was dragged; moving the window only reports [onBoundsChange]. */
+    onResized: (FloatRect) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     if (areaSize.width <= 0 || areaSize.height <= 0) return
@@ -86,12 +90,13 @@ fun FloatingNotesWindow(
     var live by remember { mutableStateOf<FloatRect?>(null) }
     val rect = live ?: stored
     val currentRect by rememberUpdatedState(rect)
+    val reportResize by rememberUpdatedState(onResized)
     val publish by rememberUpdatedState { r: FloatRect -> onBoundsChange(FloatingWindowBounds.toFractions(r, areaW, areaH)) }
 
     Surface(
         shape = RoundedCornerShape(12.dp),
         shadowElevation = 12.dp,
-        color = MaterialColor.page,
+        color = pageColor,
         modifier = modifier
             .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
             // A non-clickable Material3 Surface already blocks touches from reaching the reader below.
@@ -104,7 +109,7 @@ fun FloatingNotesWindow(
                     Modifier
                         .fillMaxWidth()
                         .height(HEADER_HEIGHT)
-                        .background(HEADER_COLOR)
+                        .background(headerColor)
                         .pointerInput(areaW, areaH) {
                             detectDragGestures(
                                 onDragStart = { live = currentRect },
@@ -137,6 +142,7 @@ fun FloatingNotesWindow(
                             val resized = FloatingWindowBounds.resize(currentRect, drag.x, drag.y, areaW, areaH, minW, minH)
                             live = resized
                             publish(resized)
+                            reportResize(resized)
                         }
                     },
             ) {

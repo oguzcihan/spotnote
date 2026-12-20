@@ -56,9 +56,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -76,6 +73,7 @@ import com.flexnote.ui.components.TapeStudyBar
 import com.flexnote.ui.components.TextBoxEditorDialog
 import com.flexnote.ui.components.TextSelectionActions
 import com.flexnote.ui.components.launchTextApp
+import com.flexnote.ui.components.onPaneTouched
 import com.flexnote.ui.components.processTextApps
 import com.flexnote.ui.components.TopBarActions
 import com.flexnote.ui.library.LibraryScreen
@@ -99,6 +97,7 @@ import com.flexnote.ui.state.SidePanelTab
 import com.flexnote.ui.state.annotatedPages
 import com.flexnote.ui.state.WorkspaceUiState
 import com.flexnote.ui.state.WorkspaceViewModel
+import com.flexnote.ui.sticky.StickyNoteWindow
 import com.flexnote.ui.theme.isDark
 
 /** Root screen switching between the library and the document workspace. */
@@ -250,6 +249,7 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
         when {
             uiState.isFullscreen -> viewModel.setFullscreen(false)
             uiState.isShortcutSettingsOpen -> viewModel.closeShortcutSettings()
+            uiState.openSticky != null -> viewModel.closeSticky()
             uiState.main.hasSelection || uiState.notes.hasSelection -> viewModel.clearSelections()
             uiState.sidePanel != null -> viewModel.showSidePanel(null)
             uiState.isChoosingNoteDocument -> viewModel.setChoosingNoteDocument(false)
@@ -282,11 +282,12 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
                 )
             },
         )
-        if (uiState.isNotesFloating) {
+        if (uiState.isNotesFloating || uiState.openSticky != null) {
             // After the reader, so above it. The reader keeps the full workspace, spreads included.
             var floatArea by remember { mutableStateOf(IntSize.Zero) }
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).onSizeChanged { floatArea = it }) {
-                FloatingNotes(uiState, viewModel, floatArea)
+                if (uiState.isNotesFloating) FloatingNotes(uiState, viewModel, floatArea)
+                StickyNoteWindow(uiState, viewModel, uiState.pagerTools(uiState.themeMode.isDark()), floatArea, partInArea = null)
             }
         }
         if (uiState.isShortcutSettingsOpen) {
@@ -404,6 +405,20 @@ private fun NotesPaneBody(uiState: WorkspaceUiState, viewModel: WorkspaceViewMod
     }
 }
 
+/** The shared toolbar, as a page or a sticky note needs it. */
+internal fun WorkspaceUiState.pagerTools(systemDark: Boolean) = PagerTools(
+    strokeStyle = activeStrokeStyle,
+    premiumPen = activePen.premium,
+    fountainPen = activePen.fountain,
+    penCapture = activePen.capture,
+    eraserRadiusPt = eraserRadiusPt,
+    isPartialEraser = isPartialEraser,
+    showHoverPreview = shortcutConfig.showHoverPreview,
+    scribbleToErase = shortcutConfig.scribbleToErase,
+    view = viewSettings,
+    systemDark = systemDark,
+)
+
 /** One editable document with its own search bar, side panel and selection actions. */
 @Composable
 private fun DocumentPane(id: PaneId, uiState: WorkspaceUiState, viewModel: WorkspaceViewModel, modifier: Modifier) {
@@ -441,18 +456,7 @@ private fun DocumentPane(id: PaneId, uiState: WorkspaceUiState, viewModel: Works
             SinglePagePdfPager(
                 pane = pane,
                 session = session,
-                tools = PagerTools(
-                    strokeStyle = uiState.activeStrokeStyle,
-                    premiumPen = uiState.activePen.premium,
-                    fountainPen = uiState.activePen.fountain,
-                    penCapture = uiState.activePen.capture,
-                    eraserRadiusPt = uiState.eraserRadiusPt,
-                    isPartialEraser = uiState.isPartialEraser,
-                    showHoverPreview = uiState.shortcutConfig.showHoverPreview,
-                    scribbleToErase = uiState.shortcutConfig.scribbleToErase,
-                    view = uiState.viewSettings,
-                    systemDark = uiState.themeMode.isDark(),
-                ),
+                tools = uiState.pagerTools(uiState.themeMode.isDark()),
                 callbacks = callbacks,
                 isPagingLocked = uiState.isStylusEngaged,
                 preloadedPages = if (id == PaneId.MAIN) 1 else 0,
@@ -555,18 +559,6 @@ private fun DocumentPane(id: PaneId, uiState: WorkspaceUiState, viewModel: Works
                     onExit = session::exitTapeStudy,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
                 )
-            }
-        }
-    }
-}
-
-/** Reports every new contact, before the page itself handles it. */
-private fun Modifier.onPaneTouched(onTouched: (isPen: Boolean) -> Unit): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            val pressed = awaitPointerEvent(PointerEventPass.Initial).changes.filter { it.changedToDownIgnoreConsumed() }
-            if (pressed.isNotEmpty()) {
-                onTouched(pressed.any { it.type == PointerType.Stylus || it.type == PointerType.Eraser })
             }
         }
     }
