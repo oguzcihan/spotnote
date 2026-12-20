@@ -122,7 +122,6 @@ class TopBarActions(
     val onBackup: () -> Unit,
     val onRestore: () -> Unit,
     val onFullscreen: () -> Unit,
-    val onToggleWritingLock: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onThemeModeChange: (ThemeMode) -> Unit,
     val onSelectTool: (DrawingTool) -> Unit,
@@ -153,11 +152,11 @@ fun FlexNoteTopBar(
     actions: TopBarActions,
     tabDrag: TabDragState,
     modifier: Modifier = Modifier,
-    isWritingLocked: Boolean = false,
+    isWritingGuarded: Boolean = false,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
         Column {
-            ToolRow(state, actions, isWritingLocked)
+            ToolRow(state, actions, isWritingGuarded)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             TabRow(state, actions, tabDrag)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -166,7 +165,7 @@ fun FlexNoteTopBar(
 }
 
 @Composable
-private fun ToolRow(state: WorkspaceUiState, actions: TopBarActions, isWritingLocked: Boolean) {
+private fun ToolRow(state: WorkspaceUiState, actions: TopBarActions, isWritingGuarded: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -224,17 +223,27 @@ private fun ToolRow(state: WorkspaceUiState, actions: TopBarActions, isWritingLo
         }
         BarButton(FlexIcons.Undo, "Undo", actions.onUndo, enabled = state.undoRedoState.canUndo)
         BarButton(FlexIcons.Redo, "Redo", actions.onRedo, enabled = state.undoRedoState.canRedo)
-        BarButton(
-            if (isWritingLocked) FlexIcons.Lock else FlexIcons.LockOpen,
-            if (isWritingLocked) "Unlock" else "Lock for writing",
-            actions.onToggleWritingLock,
-            active = isWritingLocked,
-        )
+        WritingGuardMark(isWritingGuarded)
         MoreMenu(state, actions)
     }
 }
 
 private val PEN_TOOLS = setOf(DrawingTool.PEN, DrawingTool.PREMIUM_PEN, DrawingTool.FOUNTAIN_PEN)
+
+/**
+ * A red lock while the pen keeps the system bars away. Not a button: the pen turns it on and off.
+ * Its room is kept when it is off, so that the buttons do not shift while writing.
+ */
+@Composable
+private fun WritingGuardMark(isOn: Boolean) {
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        if (isOn) {
+            Icon(FlexIcons.Lock, "Writing protection on", tint = WRITING_GUARD_RED, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+private val WRITING_GUARD_RED = Color(0xFFD32F2F)
 
 /** The highlighter is a coloured chisel tip like the pens; a second tap opens colour and size. */
 @OptIn(ExperimentalMaterial3Api::class)

@@ -11,6 +11,7 @@ import java.util.Date
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
@@ -21,13 +22,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -106,6 +108,7 @@ import com.flexnote.ui.sticky.StickyPageModel
 import com.flexnote.ui.theme.isDark
 
 /** Root screen switching between the library and the document workspace. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkspaceSplitScreen(
     uiState: WorkspaceUiState,
@@ -114,7 +117,8 @@ fun WorkspaceSplitScreen(
     onRequestExportPdf: () -> Unit,
     onRequestBackup: () -> Unit = {},
     onRequestRestore: () -> Unit = {},
-    writingLock: WritingLock? = null,
+    /** The pen keeps the system bars away; shown as the lock in the top bar. */
+    isWritingGuarded: Boolean = false,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(uiState.statusMessage) {
@@ -123,7 +127,7 @@ fun WorkspaceSplitScreen(
         viewModel.dismissStatusMessage()
     }
 
-    val actions = remember(viewModel, onRequestExportPdf, onRequestBackup, onRequestRestore, writingLock) {
+    val actions = remember(viewModel, onRequestExportPdf, onRequestBackup, onRequestRestore) {
         TopBarActions(
             onOpenLibrary = viewModel::openLibrary,
             onSelectTab = viewModel::openDocument,
@@ -154,7 +158,6 @@ fun WorkspaceSplitScreen(
             onBackup = onRequestBackup,
             onRestore = onRequestRestore,
             onFullscreen = { viewModel.setFullscreen(true) },
-            onToggleWritingLock = { writingLock?.toggle() },
             onOpenSettings = {
                 if (viewModel.uiState.value.isShortcutSettingsOpen) {
                     viewModel.closeShortcutSettings()
@@ -185,11 +188,11 @@ fun WorkspaceSplitScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
-        snackbarHost = { SnackbarHost(snackbarHostState, Modifier.navigationBarsPadding()) },
+        snackbarHost = { SnackbarHost(snackbarHostState, Modifier.windowInsetsPadding(stableNavigationBars(uiState.isFullscreen))) },
         topBar = {
             if (!uiState.isLibraryOpen && !uiState.isFullscreen) {
-                Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-                    FlexNoteTopBar(uiState, actions, tabDrag, isWritingLocked = writingLock?.isOn == true)
+                Column(Modifier.background(MaterialTheme.colorScheme.surface).windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)) {
+                    FlexNoteTopBar(uiState, actions, tabDrag, isWritingGuarded = isWritingGuarded)
                 }
             }
         },
@@ -299,7 +302,7 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
             modifier = Modifier.fillMaxSize(),
             main = { Reader(uiState, viewModel, stickyCallbacks) },
             second = {
-                val insets = if (uiState.isFullscreen) WindowInsets.safeDrawing else WindowInsets.navigationBars
+                val insets = if (uiState.isFullscreen) WindowInsets.safeDrawing else stableNavigationBars(false)
                 NotesPane(
                     uiState = uiState,
                     viewModel = viewModel,
@@ -314,7 +317,7 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
             Box(
                 Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .windowInsetsPadding(stableNavigationBars(uiState.isFullscreen))
                     .onSizeChanged { floatArea = it }
                     .onGloballyPositioned { floatOrigin = it.positionInRoot() },
             ) {
@@ -341,6 +344,15 @@ private fun DocumentWorkspace(uiState: WorkspaceUiState, viewModel: WorkspaceVie
         }
     }
 }
+
+/**
+ * The navigation bar's room. While writing, [WritingGuard] hides the bar; this room stays, so the page does
+ * not move. In full screen the bars stay away and the room goes to the page.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun stableNavigationBars(isFullscreen: Boolean): WindowInsets =
+    if (isFullscreen) WindowInsets.navigationBars else WindowInsets.navigationBarsIgnoringVisibility
 
 /** Edges of a pane that touch the screen border when its neighbor is on [neighbor]. */
 private fun outerEdges(neighbor: SplitSide?): WindowInsetsSides {
@@ -511,7 +523,7 @@ private fun DocumentPane(
                 modifier = Modifier.fillMaxSize().then(
                     if (id == PaneId.MAIN) {
                         val neighbor = uiState.splitSide.takeIf { uiState.isNotesDocked }
-                        Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(outerEdges(neighbor)))
+                        Modifier.windowInsetsPadding(stableNavigationBars(uiState.isFullscreen).only(outerEdges(neighbor)))
                     } else {
                         Modifier
                     },

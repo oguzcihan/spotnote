@@ -19,9 +19,6 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.flexnote.core.data.preferences.ThemeMode
@@ -35,7 +32,8 @@ import com.flexnote.ui.theme.FlexNoteTheme
 import com.flexnote.ui.theme.isDark
 import com.flexnote.ui.theme.windowBackgroundArgb
 import com.flexnote.ui.workspace.WorkspaceSplitScreen
-import com.flexnote.ui.workspace.rememberWritingLock
+import com.flexnote.ui.workspace.WritingGuard
+import com.flexnote.ui.workspace.rememberWritingGuard
 import kotlinx.coroutines.launch
 
 /**
@@ -46,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: WorkspaceViewModel by viewModels()
     private val focusPenBridge by lazy { FocusPenBridge(this) }
+    private var writingGuard: WritingGuard? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,7 +64,16 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             FlexNoteTheme(darkTheme = isDark) {
-                LaunchedEffect(uiState.isFullscreen) { setSystemBarsVisible(!uiState.isFullscreen) }
+                val writingGuard = rememberWritingGuard(
+                    window = window,
+                    isPenEngaged = uiState.isStylusEngaged,
+                    isAllowed = !uiState.isLibraryOpen,
+                )
+                DisposableEffect(writingGuard) {
+                    this@MainActivity.writingGuard = writingGuard
+                    onDispose { this@MainActivity.writingGuard = null }
+                }
+                LaunchedEffect(writingGuard, uiState.isFullscreen) { writingGuard.setFullscreen(uiState.isFullscreen) }
 
                 val openPdfLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument(),
@@ -91,7 +99,6 @@ class MainActivity : ComponentActivity() {
                     if (uri != null) viewModel.prepareRestore(uri)
                 }
 
-                val writingLock = rememberWritingLock(this, uiState.isLibraryOpen, viewModel::showStatus)
                 WorkspaceSplitScreen(
                     uiState = uiState,
                     viewModel = viewModel,
@@ -104,7 +111,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestBackup = { backupLauncher.launch(BackupFormat.defaultFileName(System.currentTimeMillis())) },
                     onRequestRestore = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
-                    writingLock = writingLock,
+                    isWritingGuarded = writingGuard.isOn,
                 )
             }
         }
@@ -142,14 +149,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) viewModel.onHardwareKeysInterrupted() else publishRefreshRate()
+        if (!hasFocus) {
+            viewModel.onHardwareKeysInterrupted()
+        } else {
+            publishRefreshRate()
+            writingGuard?.reassert()
+        }
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
         FocusPenPosture.onMotionEvent(event) || super.dispatchGenericMotionEvent(event)
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        FocusPenPosture.onMotionEvent(event) || super.dispatchTouchEvent(event)
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
+            writingGuard?.onPenDown()
+        }
+        return FocusPenPosture.onMotionEvent(event) || super.dispatchTouchEvent(event)
+    }
 
     /** Pen buttons arrive as key events and must win over whichever view has focus. */
     @SuppressLint("RestrictedApi") // Public Activity API; androidx only restricts its own override.
@@ -177,16 +193,6 @@ class MainActivity : ComponentActivity() {
             else -> return false
         }
         return true
-    }
-
-    private fun setSystemBarsVisible(visible: Boolean) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (visible) {
-            controller.show(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        }
     }
 
     /**

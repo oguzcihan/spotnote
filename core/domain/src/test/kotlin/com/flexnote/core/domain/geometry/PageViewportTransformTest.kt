@@ -90,7 +90,8 @@ class PageViewportTransformTest {
         assertEquals(0f, paper.translateYPx, 0f)
         val down = paper.panBy(50f, -5000f)
         assertEquals(0f, down.translateXPx, 0f)
-        assertEquals(800f - 1800f, down.translateYPx, 0f)
+        // The end of the paper can rise a quarter of the viewport above the bottom.
+        assertEquals(800f - 1800f - 200f, down.translateYPx, 0f)
         assertEquals(0f, down.panBy(0f, 9999f).translateYPx, 0f)
         assertTrue(paper.canPan)
     }
@@ -112,7 +113,29 @@ class PageViewportTransformTest {
         // Before, the top edge of the window showed y = 200 pt.
         val resized = paper.panBy(0f, -400f).resizedTo(300f, 400f)
         assertEquals(200f, resized.viewToPdfPoint(0f, 0f).yPt, 0.01f)
-        assertEquals(900f, resized.panBy(0f, -9999f).viewToPdfPoint(0f, 400f).yPt, 0.01f)
+        assertEquals(900f, resized.panBy(0f, -9999f).viewToPdfPoint(0f, 300f).yPt, 0.01f)
+    }
+
+    @Test
+    fun shortPaperGetsNoHeadroom() {
+        val short = PageViewportTransform(300f, 300f, 600f, 800f, fit = PageFit.WIDTH)
+        assertEquals(0f, short.panBy(0f, -500f).translateYPx, 0f)
+    }
+
+    @Test
+    fun zoomedPageCanLiftItsBottomAwayFromTheScreenEdge() {
+        val page = PageViewportTransform(600f, 800f, 600f, 800f).zoomAroundViewFocalPoint(300f, 400f, 2f)
+        val bottom = page.panBy(0f, -99999f).pdfToViewPoint(PdfPoint(0f, 800f)).second
+        assertEquals(800f * (1f - PageViewportTransform.WRITING_HEADROOM_FACTOR), bottom, 0.01f)
+        // The top keeps its small overscroll only.
+        val top = page.panBy(0f, 99999f).pdfToViewPoint(PdfPoint(0f, 0f)).second
+        assertEquals(800f * 0.08f, top, 0.01f)
+    }
+
+    @Test
+    fun unzoomedPageDoesNotMove() {
+        val page = PageViewportTransform(600f, 800f, 600f, 800f)
+        assertEquals(page.translateYPx, page.panBy(0f, -500f).translateYPx, 0f)
     }
 
     @Test

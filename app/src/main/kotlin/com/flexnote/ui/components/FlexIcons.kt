@@ -73,12 +73,13 @@ internal object FlexIcons {
         solid("M7 4h10v16l-5-4-5 4z")
         line("M7 4h10v16l-5-4-5 4z")
     }
-    /** A note page with a pencil across its corner: floating quick notes. */
-    val QuickNote = icon("QuickNote") { line("M14 4H5.5v16h13v-7M8.5 9h4M8.5 12.5h3M20.5 4.5l-1-1-7 7-.8 2.3 2.3-.8z") }
+    /** A spiral notepad: floating quick notes. */
+    val QuickNote = icon("QuickNote") {
+        line("M7 5.5h10a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V7A1.5 1.5 0 0 1 7 5.5zM9 3.5v4M12 3.5v4M15 3.5v4M8.5 11.5h7M8.5 15h4.5")
+    }
     val Notes = icon("Notes") { line("M3.5 5h17v14h-17zM12 5v14") }
     val Fullscreen = icon("Fullscreen") { line("M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5") }
     val Lock = icon("Lock") { line("M6 10.5h12v9.5H6zM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14v2.5") }
-    val LockOpen = icon("LockOpen") { line("M6 10.5h12v9.5H6zM8.5 10.5V7a3.5 3.5 0 0 1 6.8-1.2M12 14v2.5") }
     val Close = icon("Close") { line("M6 6l12 12M18 6L6 18") }
     val ChevronUp = icon("ChevronUp") { line("M7 14l5-5 5 5") }
     val Outline = icon("Outline") { line("M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01", width = 2.2f) }

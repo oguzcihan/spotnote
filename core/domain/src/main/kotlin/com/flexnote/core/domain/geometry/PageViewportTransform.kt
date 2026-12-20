@@ -174,16 +174,19 @@ data class PageViewportTransform(
 
     private fun clampedPan(): PageViewportTransform {
         if (viewportWidthPx <= 0f || viewportHeightPx <= 0f) return this
+        val headroom = viewportHeightPx * WRITING_HEADROOM_FACTOR
         if (fit == PageFit.WIDTH) {
-            val lowest = min(0f, viewportHeightPx - pageHeightPt * totalScale)
+            val end = viewportHeightPx - pageHeightPt * totalScale
+            val lowest = if (end < 0f) end - headroom else 0f
             return copy(panOffsetXPx = 0f, panOffsetYPx = panOffsetYPx.coerceIn(lowest, 0f))
         }
         val contentWidth = pageWidthPt * totalScale
         val contentHeight = pageHeightPt * totalScale
         val maxPanX = max(0f, (contentWidth - viewportWidthPx) * 0.5f + viewportWidthPx * PAN_OVERSCROLL_FACTOR)
-        val maxPanY = max(0f, (contentHeight - viewportHeightPx) * 0.5f + viewportHeightPx * PAN_OVERSCROLL_FACTOR)
+        val overflowY = max(0f, (contentHeight - viewportHeightPx) * 0.5f)
+        val maxPanY = overflowY + viewportHeightPx * PAN_OVERSCROLL_FACTOR
         val clampedX = if (zoomScale <= ZOOM_EPSILON_THRESHOLD) 0f else panOffsetXPx.coerceIn(-maxPanX, maxPanX)
-        val clampedY = if (zoomScale <= ZOOM_EPSILON_THRESHOLD) 0f else panOffsetYPx.coerceIn(-maxPanY, maxPanY)
+        val clampedY = if (zoomScale <= ZOOM_EPSILON_THRESHOLD) 0f else panOffsetYPx.coerceIn(-(overflowY + headroom), maxPanY)
         return if (clampedX == panOffsetXPx && clampedY == panOffsetYPx) this else copy(
             panOffsetXPx = clampedX,
             panOffsetYPx = clampedY,
@@ -195,5 +198,12 @@ data class PageViewportTransform(
         const val MAX_ZOOM = 5.0f
         const val ZOOM_EPSILON_THRESHOLD = 1.01f
         private const val PAN_OVERSCROLL_FACTOR = 0.08f
+
+        /**
+         * How far the end of a scrolling or zoomed page can be lifted above the bottom of the viewport, as a
+         * share of its height: the last lines can be written away from the screen edge, where the hand would
+         * otherwise rest on the gesture strip of the system. An unzoomed fitted page does not move.
+         */
+        const val WRITING_HEADROOM_FACTOR = 0.25f
     }
 }
